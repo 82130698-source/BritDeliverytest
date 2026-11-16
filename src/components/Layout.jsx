@@ -1,0 +1,48 @@
+import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useApp } from '../AppContext.jsx';
+
+export function Header() {
+  const { user, t, toggleLang, toggleTheme, theme, logout } = useApp();
+  const nav = useNavigate();
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className="logo">📍</span>
+        <span><b>Brit</b>Delivery</span>
+      </div>
+      <div className="top-actions">
+        {user && <span className="chip">{user.role === 'driver' ? user.name : t(user.role)}</span>}
+        <button className="btn ghost" onClick={toggleLang}>{t('langBtn')}</button>
+        <button className="btn ghost" onClick={toggleTheme} aria-label="theme">{theme === 'light' ? '🌙' : '☀️'}</button>
+        {user && (
+          <button className="btn ghost" onClick={() => { logout(); nav('/login'); }}>{t('logout')}</button>
+        )}
+      </div>
+    </header>
+  );
+}
+
+// Layout for the customer pages: header + tabs
+export function CustomerShell() {
+  const { t, state } = useApp();
+  const count = state.cart.reduce((s, c) => s + c.qty, 0);
+  const tabs = [
+    ['/', 'home'], ['/stores', 'stores'], ['/shop', 'shop'],
+    ['/assistant', 'assistant'], ['/cart', 'cart'], ['/orders', 'orders'],
+  ];
+  return (
+    <>
+      <Header />
+      <div className="container">
+        <nav className="tabs">
+          {tabs.map(([to, key]) => (
+            <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'tab' + (isActive ? ' active' : '')}>
+              {t(key)}{key === 'cart' && count > 0 ? ` (${count})` : ''}
+            </NavLink>
+          ))}
+        </nav>
+        <Outlet />
+      </div>
+    </>
+  );
+}
