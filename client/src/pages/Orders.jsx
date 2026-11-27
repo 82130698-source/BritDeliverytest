@@ -5,16 +5,19 @@ import { money, storeById } from '../utils.js';
 const progress = { waiting: 15, on_the_way: 55, delivered: 100 };
 
 export default function Orders() {
-  const { t, state, user, customerPos } = useApp();
+  const { t, state, user, customerPos, stores } = useApp();
   const mine = state.orders.filter((o) => o.customerId === user.id);
 
-  if (!mine.length) return <><h1>{t('orders')}</h1><p className="muted">{t('noOrders')}</p></>;
+  if (!mine.length) return <><h1>{t('orders')}</h1>{user.phone && <p className="muted">{t('yourPhone')}: <a href={`tel:${user.phone}`}>{user.phone}</a></p>}<p className="muted">{t('noOrders')}</p></>;
 
   return (
     <>
       <h1>{t('orders')}</h1>
+      {user.phone && <p className="muted">{t('yourPhone')}: <a href={`tel:${user.phone}`}>{user.phone}</a></p>}
       {mine.map((o) => {
         const store = storeById(o.storeId);
+        const orderedStores = [...new Set(o.items.map((item) => item.storeId))]
+          .map((id) => stores.find((entry) => entry.id === id)).filter(Boolean);
         const driver = state.drivers.find((d) => d.id === o.driverId);
         const markers = [{ ...store, emoji: '🏬', label: store.name }];
         if (driver && o.status !== 'delivered') markers.push({ lat: driver.lat, lng: driver.lng, emoji: '🛵', label: driver.name });
@@ -34,6 +37,10 @@ export default function Orders() {
                 {t('driverLabel')}: {driver.name}{o.status === 'on_the_way' ? ` · ${t('eta')} ~${o.etaMin} ${t('min')}` : ''}
               </div>
             )}
+            <div className="order-contacts">
+              {orderedStores.filter((entry) => entry.phone).map((entry) => <a key={entry.id} href={`tel:${entry.phone}`}>{entry.name}: {entry.phone}</a>)}
+              {driver?.phone && <a href={`tel:${driver.phone}`}>{t('driverLabel')} {driver.name}: {driver.phone}</a>}
+            </div>
             <MapView markers={markers} height={200} />
           </div>
         );

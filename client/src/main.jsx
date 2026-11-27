@@ -2,7 +2,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import 'leaflet/dist/leaflet.css';
-import './styles.css';
+import './styles/styles.css';
 import App from './App.jsx';
 import { AppProvider } from './AppContext.jsx';
 

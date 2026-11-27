@@ -8,7 +8,7 @@ export default function Login() {
   const { t, user, login, signup } = useApp();
   const nav = useNavigate();
   const [mode, setMode] = useState('login');
-  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [form, setForm] = useState({ name: '', email: '', password: '', phone: '' });
   const [error, setError] = useState('');
 
   if (user) return <Navigate to={homeFor(user.role)} replace />;
@@ -18,13 +18,13 @@ export default function Login() {
   function submit(e) {
     e.preventDefault();
     setError('');
-    if (!form.email || !form.password || (mode === 'signup' && !form.name)) return setError(t('fillAll'));
+    if (!form.email || !form.password || (mode === 'signup' && (!form.name || !form.phone))) return setError(t('fillAll'));
     if (mode === 'login') {
       const u = login(form.email, form.password);
       if (!u) return setError(t('wrongLogin'));
       nav(homeFor(u.role));
     } else {
-      const u = signup(form.name, form.email, form.password);
+      const u = signup(form.name, form.email, form.password, form.phone);
       if (u === 'used') return setError(t('emailUsed'));
       nav('/');
     }
@@ -42,7 +42,11 @@ export default function Login() {
         <form className="card login-card" onSubmit={submit}>
           <h1>{mode === 'login' ? t('login') : t('signup')}</h1>
           {mode === 'signup' && (
-            <label>{t('name')}<input value={form.name} onChange={set('name')} /></label>
+            <>
+              <label>{t('name')}<input value={form.name} onChange={set('name')} /></label>
+              <label>{t('phone')}<input type="tel" autoComplete="tel" placeholder="+961 3 123 456" value={form.phone} onChange={set('phone')} /></label>
+              <div className="muted small">{t('phoneHint')}</div>
+            </>
           )}
           <label>{t('email')}<input type="email" value={form.email} onChange={set('email')} autoComplete="username" /></label>
           <label>{t('password')}<input type="password" value={form.password} onChange={set('password')} autoComplete="current-password" /></label>

@@ -11,11 +11,13 @@ const KEY = 'britdelivery_state_v1';
 const freshState = () => ({
   users: INITIAL_USERS,
   drivers: INITIAL_DRIVERS,
+  stores: STORES,
   products: INITIAL_PRODUCTS,
   orders: [],
   cart: [],
   sessionId: null,
   nextOrderId: 101,
+  dispatchMode: 'auto',
 });
 
 function load() {
@@ -30,7 +32,7 @@ function load() {
 // Try to give a waiting order to the best available driver.
 function dispatchOne(state, orderId) {
   const order = state.orders.find((o) => o.id === orderId);
-  if (!order || order.status !== 'waiting') return state;
+  if (!order || order.status !== 'waiting' || state.dispatchMode !== 'auto') return state;
   const store = storeById(order.storeId);
   const ranked = rankDrivers(state.drivers, store);
   if (!ranked.length) return state;
@@ -45,14 +47,49 @@ function dispatchOne(state, orderId) {
   };
 }
 
+function dispatchWaiting(state) {
+  if (state.dispatchMode !== 'auto') return state;
+  return state.orders.filter((order) => order.status === 'waiting')
+    .reduce((next, order) => dispatchOne(next, order.id), state);
+}
+
 export function AppProvider({ children }) {
   const [state, setState] = useState(load);
+  const [serverReady, setServerReady] = useState(false);
   const [lang, setLang] = useState(() => localStorage.getItem('brit_lang') || 'en');
   const [theme, setTheme] = useState(() => localStorage.getItem('brit_theme') || 'light');
 
   useEffect(() => {
+    let active = true;
+    fetch('/api/state').then((r) => { if (!r.ok) throw new Error('Server unavailable'); return r.json(); })
+      .then((remote) => {
+        if (!active || !remote || !Array.isArray(remote.users)) return;
+        const withPhones = (items, seeds) => items.map((item) => {
+          const seed = seeds.find((entry) => entry.id === item.id);
+          return { ...seed, ...item, phone: item.phone ?? seed?.phone ?? '' };
+        });
+        setState((s) => ({ ...s, ...remote,
+          users: withPhones(remote.users, INITIAL_USERS),
+          drivers: withPhones(remote.drivers || INITIAL_DRIVERS, INITIAL_DRIVERS),
+          stores: withPhones(remote.stores || STORES, STORES),
+        }));
+      })
+      .catch(() => {})
+      .finally(() => { if (active) setServerReady(true); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
     localStorage.setItem(KEY, JSON.stringify(state));
   }, [state]);
+
+  useEffect(() => {
+    if (!serverReady) return;
+    const timer = setTimeout(() => {
+      fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) }).catch(() => {});
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [state, serverReady]);
   useEffect(() => {
     localStorage.setItem('brit_lang', lang);
     document.documentElement.lang = lang;
@@ -78,11 +115,52 @@ export function AppProvider({ children }) {
       setState((s) => ({ ...s, sessionId: u.id }));
       return u;
     },
-    signup(name, email, password) {
+    signup(name, email, password, phone) {
       if (state.users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) return 'used';
-      const u = { id: Date.now(), name: name.trim(), email: email.trim(), password, role: 'customer' };
+      const u = { id: Date.now(), name: name.trim(), email: email.trim(), password, role: 'customer', phone: phone.trim() };
       setState((s) => ({ ...s, users: [...s.users, u], sessionId: u.id }));
       return u;
+    },
+    updatePhone(collection, id, phone) {
+      if (!['users', 'drivers', 'stores'].includes(collection)) return;
+      setState((s) => ({ ...s, [collection]: s[collection].map((item) => item.id === id ? { ...item, phone } : item) }));
+    },
+    addUser({ name, email, password, phone = '', role = 'customer' }) {
+      if (user?.role !== 'admin') return 'forbidden';
+      const cleanName = String(name || '').trim();
+      const cleanEmail = String(email || '').trim();
+      const cleanPassword = String(password || '');
+      if (!cleanName || !cleanEmail.includes('@') || cleanPassword.length < 6 || !['customer', 'driver', 'admin'].includes(role)) return 'invalid';
+      if (state.users.some((u) => u.email.toLowerCase() === cleanEmail.toLowerCase())) return 'used';
+
+      const nextUserId = Math.max(0, ...state.users.map((u) => Number(u.id) || 0)) + 1;
+      const nextDriverId = Math.max(0, ...state.drivers.map((d) => Number(d.id) || 0)) + 1;
+      const driver = role === 'driver'
+        ? { id: nextDriverId, name: cleanName, status: 'available', lat: CUSTOMER_POS.lat, lng: CUSTOMER_POS.lng, rating: 5, phone: String(phone).trim() }
+        : null;
+      const newUser = {
+        id: nextUserId, name: cleanName, email: cleanEmail, password: cleanPassword,
+        role, phone: String(phone).trim(), ...(driver ? { driverId: driver.id } : {}),
+      };
+      setState((s) => ({ ...s, users: [...s.users, newUser], drivers: driver ? [...s.drivers, driver] : s.drivers }));
+      return 'ok';
+    },
+    deleteUser(userId) {
+      if (user?.role !== 'admin') return 'forbidden';
+      const target = state.users.find((u) => u.id === userId);
+      if (!target) return 'missing';
+      if (target.id === user.id) return 'self';
+      if (target.role === 'admin' && state.users.filter((u) => u.role === 'admin').length <= 1) return 'lastAdmin';
+      if (target.driverId && state.orders.some((o) => o.driverId === target.driverId && o.status === 'on_the_way')) return 'active';
+
+      setState((s) => ({
+        ...s,
+        users: s.users.filter((u) => u.id !== userId),
+        drivers: target.driverId ? s.drivers.filter((d) => d.id !== target.driverId) : s.drivers,
+        orders: target.role === 'customer' ? s.orders.filter((o) => o.customerId !== userId) : s.orders,
+        sessionId: s.sessionId === userId ? null : s.sessionId,
+      }));
+      return 'ok';
     },
     logout: () => setState((s) => ({ ...s, sessionId: null })),
 
@@ -124,11 +202,17 @@ export function AppProvider({ children }) {
       return id;
     },
     dispatchOrder: (orderId) => setState((s) => dispatchOne(s, orderId)),
+    setDispatchMode(mode) {
+      if (!['auto', 'manual'].includes(mode)) return;
+      setState((s) => dispatchWaiting({ ...s, dispatchMode: mode }));
+    },
     assignDriver(orderId, driverId) {
       setState((s) => {
         const order = s.orders.find((o) => o.id === orderId);
         if (!order || order.status !== 'waiting') return s;
-        const km = rankDrivers(s.drivers, storeById(order.storeId)).find((r) => r.driver.id === driverId)?.km ?? 3;
+        const selected = rankDrivers(s.drivers, storeById(order.storeId)).find((r) => r.driver.id === driverId);
+        if (!selected) return s;
+        const km = selected.km;
         return {
           ...s,
           drivers: s.drivers.map((d) => (d.id === driverId ? { ...d, status: 'busy' } : d)),
@@ -144,28 +228,26 @@ export function AppProvider({ children }) {
         if (!order) return s;
         let next = {
           ...s,
-          orders: s.orders.map((o) => (o.id === orderId ? { ...o, status: 'delivered', etaMin: 0 } : o)),
+          orders: s.orders.map((o) => (o.id === orderId ? { ...o, status: 'delivered', etaMin: 0, deliveredAt: Date.now() } : o)),
           drivers: s.drivers.map((d) => (d.id === order.driverId ? { ...d, status: 'available' } : d)),
         };
-        // a freed driver can take a waiting order
-        const waiting = next.orders.filter((o) => o.status === 'waiting').slice(-1)[0];
-        if (waiting) next = dispatchOne(next, waiting.id);
-        return next;
+        // A freed driver can take a waiting order in auto mode.
+        return dispatchWaiting(next);
       });
     },
 
     // ---- drivers ----
     setDriverStatus: (driverId, status) =>
-      setState((s) => ({ ...s, drivers: s.drivers.map((d) => (d.id === driverId ? { ...d, status } : d)) })),
-    moveDriver: (driverId) =>
+      setState((s) => dispatchWaiting({ ...s, drivers: s.drivers.map((d) => (d.id === driverId ? { ...d, status } : d)) })),
+    updateDriverLocation(driverId, lat, lng) {
+      const latitude = Number(lat);
+      const longitude = Number(lng);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
       setState((s) => ({
         ...s,
-        drivers: s.drivers.map((d) =>
-          d.id === driverId
-            ? { ...d, lat: d.lat + (Math.random() - 0.5) * 0.006, lng: d.lng + (Math.random() - 0.5) * 0.006 }
-            : d
-        ),
-      })),
+        drivers: s.drivers.map((d) => d.id === driverId ? { ...d, lat: latitude, lng: longitude, locationUpdatedAt: Date.now() } : d),
+      }));
+    },
 
     // ---- admin ----
     toggleStock: (productId, storeId) =>
@@ -182,8 +264,12 @@ export function AppProvider({ children }) {
       setState(freshState());
     },
     customerPos: CUSTOMER_POS,
-    stores: STORES,
+    stores: state.stores || STORES,
   };
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
+
+
+
+

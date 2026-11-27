@@ -1,0 +1,266 @@
+import { useState } from 'react';
+import { useApp } from '../AppContext.jsx';
+import { Header } from '../components/Layout.jsx';
+import { money, rankDrivers, storeById } from '../utils.js';
+
+const TABS = [
+  ['overview', '📊', 'overview'], ['orders', '📦', 'ordersN'], ['dispatch', '🧭', 'dispatch'],
+  ['drivers', '🛵', 'drivers'], ['products', '🧺', 'products'], ['stores', '🏬', 'storesAdmin'],
+  ['users', '👥', 'users'], ['settings', '⚙️', 'settings'],
+];
+
+function Table({ head, rows }) {
+  return (
+    <div className="table-wrap">
+      <table>
+        <thead><tr>{head.map((h) => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+function RevenueWaterfall({ subtotal, fees, total, labels, format }) {
+  const safeTotal = Math.max(total, 0);
+  const salesShare = safeTotal ? Math.max(0, subtotal) / safeTotal : 0;
+  const ringRadius = 58;
+  const circumference = 2 * Math.PI * ringRadius;
+  const salesLength = circumference * Math.min(salesShare, 1);
+  const feesLength = circumference - salesLength;
+  return (
+    <div className="revenue-donut-wrap" role="img" aria-label={`${labels.title}: ${labels.sales} ${format(subtotal)}, ${labels.fees} ${format(fees)}, ${labels.total} ${format(total)}`}>
+      <svg className="revenue-donut" viewBox="0 0 180 180" aria-hidden="true">
+        <circle className="donut-track" cx="90" cy="90" r={ringRadius} />
+        {safeTotal > 0 && <>
+          <circle className="donut-sales" cx="90" cy="90" r={ringRadius} strokeDasharray={`${salesLength} ${circumference}`} />
+          {fees > 0 && <circle className="donut-fees" cx="90" cy="90" r={ringRadius} strokeDasharray={`${feesLength} ${circumference}`} strokeDashoffset={-salesLength} />}
+        </>}
+        <text className="donut-total-label" x="90" y="82" textAnchor="middle">{labels.total}</text>
+        <text className="donut-total-value" x="90" y="106" textAnchor="middle">{format(total)}</text>
+      </svg>
+      <div className="revenue-donut-legend">
+        <div><span className="donut-key sales" /><span>{labels.sales}</span><b>{format(subtotal)}</b></div>
+        <div><span className="donut-key fees" /><span>{labels.fees}</span><b>{format(fees)}</b></div>
+      </div>
+    </div>
+  );
+}
+
+function OrderStatusChart({ orders, t }) {
+  const statuses = [
+    { key: 'waiting', color: 'waiting' },
+    { key: 'on_the_way', color: 'onway' },
+    { key: 'delivered', color: 'delivered' },
+  ].map((item) => ({ ...item, count: orders.filter((order) => order.status === item.key).length }));
+  const max = Math.max(...statuses.map((status) => status.count), 1);
+
+  return <div className="status-chart" role="img" aria-label={t('ordersByStatus')}>
+    {statuses.map((status) => (
+      <div className="status-chart-row" key={status.key}>
+        <span>{t(status.key)}</span>
+        <div className="status-track"><div className={`status-fill ${status.color}`} style={{ width: `${(status.count / max) * 100}%` }} /></div>
+        <b>{status.count}</b>
+      </div>
+    ))}
+  </div>;
+}
+
+export default function Admin() {
+  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, resetDemo } = useApp();
+  const [tab, setTab] = useState('overview');
+  const [newUser, setNewUser] = useState({ name: '', email: '', phone: '', password: '', role: 'customer' });
+  const [userMessage, setUserMessage] = useState('');
+
+  const orders = state.orders;
+  const waiting = orders.filter((o) => o.status === 'waiting');
+  const customers = state.users.filter((u) => u.role === 'customer');
+  const online = state.drivers.filter((d) => d.status !== 'offline').length;
+  const outCount = state.products.filter((p) => p.offers.every((o) => !o.inStock)).length;
+  const revenue = orders.reduce((s, o) => s + o.total, 0);
+  const productSales = orders.reduce((s, o) => s + (o.subtotal ?? (o.total - (o.fee || 0))), 0);
+  const deliveryFees = orders.reduce((s, o) => s + (o.fee || 0), 0);
+  const driverName = (id) => state.drivers.find((d) => d.id === id)?.name ?? '-';
+
+  const createUser = (event) => {
+    event.preventDefault();
+    const result = addUser(newUser);
+    setUserMessage(result === 'ok' ? 'userCreated' : result === 'used' ? 'emailUsed' : 'invalidUser');
+    if (result === 'ok') setNewUser({ name: '', email: '', phone: '', password: '', role: 'customer' });
+  };
+
+  const removeUser = (person) => {
+    if (!window.confirm(`${t('deleteUserConfirm')} ${person.name}?`)) return;
+    const result = deleteUser(person.id);
+    setUserMessage(result === 'ok' ? 'userDeleted' : result === 'active' ? 'userHasActiveDelivery' : result === 'lastAdmin' ? 'lastAdminCannotDelete' : result === 'self' ? 'cannotDeleteSelf' : 'userDeleteFailed');
+  };
+
+  const stat = (icon, label, value) => (
+    <div className="card" key={label}><div className="emoji">{icon}</div><div className="muted small">{label}</div><b className="green big-num">{value}</b></div>
+  );
+
+  return (
+    <>
+      <Header />
+      <div className="container admin">
+        <aside className="side">
+          {TABS.map(([id, icon, key]) => (
+            <button key={id} className={'side-btn' + (tab === id ? ' on' : '')} onClick={() => setTab(id)}>{icon} {t(key)}</button>
+          ))}
+        </aside>
+
+        <main>
+          <h1>{t(TABS.find((x) => x[0] === tab)[2])}</h1>
+
+          {tab === 'overview' && (
+            <>
+              <div className="grid4">
+                {stat('📦', t('ordersN'), orders.length)}
+                {stat('⏳', t('waitingN'), waiting.length)}
+                {stat('💰', t('revenue'), money(revenue))}
+                {stat('👥', t('customers'), customers.length)}
+                {stat('🛵', t('driversOnline'), `${online}/${state.drivers.length}`)}
+                {stat('⚠️', t('outOfStockN'), outCount)}
+              </div>
+              <div className="dashboard-charts">
+                <section className="card dashboard-chart-card">
+                  <div className="chart-heading"><h2>{t('revenueBreakdown')}</h2></div>
+                  <RevenueWaterfall subtotal={productSales} fees={deliveryFees} total={revenue} format={money} labels={{ title: t('revenueBreakdown'), sales: t('productSales'), fees: t('deliveryFees'), total: t('totalRevenue') }} />
+                </section>
+                <section className="card dashboard-chart-card">
+                  <h2>{t('ordersByStatus')}</h2>
+                  <OrderStatusChart orders={orders} t={t} />
+                </section>
+              </div>
+              <h2>{t('latest')}</h2>
+              {orders.slice(0, 5).map((o) => (
+                <div className="card row-between" key={o.id}>
+                  <span><b>#{o.id}</b> <span className="pill">{t(o.status)}</span></span><b>{money(o.total)}</b>
+                </div>
+              ))}
+            </>
+          )}
+
+          {tab === 'orders' && (
+            <Table
+              head={['#', t('customers'), t('status'), t('driverLabel'), t('total')]}
+              rows={orders.map((o) => [o.id, state.users.find((u) => u.id === o.customerId)?.name, t(o.status), driverName(o.driverId), money(o.total)])}
+            />
+          )}
+
+          {tab === 'dispatch' && (
+            <>
+              <p className="muted">{t('dispatchNote')}</p>
+              <div className="card">
+                <div className="row-between">
+                  <b>{t('dispatchMode')}</b>
+                  <div className="top-actions">
+                    <button className={'btn ' + (state.dispatchMode === 'auto' ? 'accent' : 'ghost')} aria-pressed={state.dispatchMode === 'auto'} onClick={() => setDispatchMode('auto')}>{t('autoAi')}</button>
+                    <button className={'btn ' + (state.dispatchMode === 'manual' ? 'accent' : 'ghost')} aria-pressed={state.dispatchMode === 'manual'} onClick={() => setDispatchMode('manual')}>{t('adminManual')}</button>
+                  </div>
+                </div>
+                <p className="muted small">{t(state.dispatchMode === 'auto' ? 'autoModeHelp' : 'manualModeHelp')}</p>
+              </div>
+              {!waiting.length && <p className="muted">{t('noWaiting')}</p>}
+              {waiting.map((o) => {
+                const ranked = rankDrivers(state.drivers, storeById(o.storeId));
+                return (
+                  <div className="card" key={o.id}>
+                    <div className="row-between">
+                      <b>#{o.id} · {storeById(o.storeId).name}</b>
+                      {state.dispatchMode === 'auto' && ranked.length > 0 && <button className="btn accent" onClick={() => dispatchOrder(o.id)}>{t('dispatchNow')}</button>}
+                    </div>
+                    {!ranked.length && <p className="muted">{t('noDrivers')}</p>}
+                    {ranked.map((r, i) => (
+                      <div className={'offer' + (i === 0 ? ' best' : '')} key={r.driver.id}>
+                        <span>{r.driver.name} · ★ {r.driver.rating} · {r.km.toFixed(1)} {t('km')}</span>
+                        <span>
+                          {t('score')} {r.score.toFixed(2)}{' '}
+                          {state.dispatchMode === 'manual' && <button className="btn ghost" onClick={() => assignDriver(o.id, r.driver.id)}>{t('assign')}</button>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                );
+              })}
+            </>
+          )}
+
+          {tab === 'drivers' && (
+            <Table
+              head={[t('name'), t('status'), t('rating'), t('phone'), 'Lat', 'Lng']}
+              rows={state.drivers.map((d) => [d.name, t(d.status), '★ ' + d.rating, <input className="phone-input" type="tel" value={d.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('drivers', d.id, e.target.value)} />, d.lat.toFixed(4), d.lng.toFixed(4)])}
+            />
+          )}
+
+          {tab === 'products' && (
+            <Table
+              head={['', t('products'), ...stores.map((s) => s.name)]}
+              rows={state.products.map((p) => [
+                p.emoji, p.name,
+                ...stores.map((s) => {
+                  const o = p.offers.find((x) => x.storeId === s.id);
+                  return o ? (
+                    <button key={s.id} className={'chip-btn' + (o.inStock ? ' on' : '')} onClick={() => toggleStock(p.id, s.id)}>
+                      {money(o.price)} · {o.inStock ? t('stock') : t('outOfStock')}
+                    </button>
+                  ) : '—';
+                }),
+              ])}
+            />
+          )}
+
+          {tab === 'stores' && (
+            <Table
+              head={[t('name'), 'Type', t('phone'), t('rating'), t('deliveryFee'), 'Time']}
+              rows={stores.map((s) => [s.name, t(s.type), <input className="phone-input" type="tel" value={s.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('stores', s.id, e.target.value)} />, '★ ' + s.rating, money(s.fee), s.time])}
+            />
+          )}
+
+          {tab === 'users' && (
+            <>
+              <form className="card user-create" onSubmit={createUser}>
+                <div className="user-create-heading">
+                  <span className="user-create-icon" aria-hidden="true">＋</span>
+                  <div><h2>{t('addUser')}</h2><p className="muted small">{t('addUserDescription')}</p></div>
+                </div>
+                <div className="user-fields">
+                  <label>{t('name')}<input required autoComplete="name" value={newUser.name} onChange={(e) => setNewUser({ ...newUser, name: e.target.value })} /></label>
+                  <label>{t('email')}<input required type="email" autoComplete="email" value={newUser.email} onChange={(e) => setNewUser({ ...newUser, email: e.target.value })} /></label>
+                  <label>{t('phone')}<input type="tel" autoComplete="tel" value={newUser.phone} onChange={(e) => setNewUser({ ...newUser, phone: e.target.value })} /></label>
+                  <label>{t('password')}<input required type="password" minLength="6" autoComplete="new-password" value={newUser.password} onChange={(e) => setNewUser({ ...newUser, password: e.target.value })} /></label>
+                </div>
+                <fieldset className="user-role-picker">
+                  <legend>{t('role')}</legend>
+                  <div className="user-role-options">
+                    {['customer', 'driver', 'admin'].map((role) => (
+                      <button key={role} type="button" className={'user-role-option' + (newUser.role === role ? ' selected' : '')} aria-pressed={newUser.role === role} onClick={() => setNewUser({ ...newUser, role })}>
+                        <span className="user-role-icon" aria-hidden="true">{{ customer: '🛍️', driver: '🛵', admin: '🛡️' }[role]}</span>
+                        <span>{t(role)}</span>
+                        <span className="user-role-check" aria-hidden="true">{newUser.role === role ? '✓' : ''}</span>
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <div className="user-create-footer">
+                  {userMessage && <p className={'small user-form-message ' + (userMessage === 'userCreated' ? 'success' : 'failure')} role="status">{t(userMessage)}</p>}
+                  <button className="btn primary user-submit" type="submit"><span aria-hidden="true">＋</span> {t('addUser')}</button>
+                </div>
+              </form>
+              <Table
+                head={[t('name'), t('email'), t('phone'), t('role'), t('actions')]}
+                rows={state.users.map((u) => [u.name, u.email, <input className="phone-input" type="tel" value={u.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('users', u.id, e.target.value)} />, t(u.role), <button className="btn ghost" onClick={() => removeUser(u)}>{t('delete')}</button>])}
+              />
+            </>
+          )}
+
+          {tab === 'settings' && (
+            <div className="card">
+              <p className="muted">{t('resetNote')}</p>
+              <button className="btn primary" onClick={() => { if (confirm(t('resetDemo') + '?')) resetDemo(); }}>{t('resetDemo')}</button>
+            </div>
+          )}
+        </main>
+      </div>
+    </>
+  );
+}

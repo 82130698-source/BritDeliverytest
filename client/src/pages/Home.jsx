@@ -5,13 +5,14 @@ import { CATEGORIES } from '../data.js';
 
 export function StoreCard({ s, extra }) {
   return (
-    <div className="card store">
+    <Link to={`/shop?store=${s.id}`} className="card store store-link">
       <div className="store-img" style={{ background: s.color }}>{s.name[0]}</div>
       <div className="store-body">
         <b>{s.name}</b>
         <div className="muted">★ {s.rating} · {s.time}{extra}</div>
+        {s.phone && <div className="muted small store-phone">☎ {s.phone}</div>}
       </div>
-    </div>
+    </Link>
   );
 }
 

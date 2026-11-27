@@ -9,27 +9,27 @@ export const CATEGORIES = [
 ];
 
 export const STORES = [
-  { id: 1, name: 'Brital Market', type: 'supermarket', rating: 4.7, time: '20-30 min', fee: 2, lat: 34.009, lng: 36.215, color: '#0F5C41' },
-  { id: 2, name: 'Baalbek Mart', type: 'supermarket', rating: 4.5, time: '30-40 min', fee: 2, lat: 34.001, lng: 36.218, color: '#2E6F8E' },
-  { id: 3, name: 'Sultan Grill', type: 'restaurant', rating: 4.8, time: '25-35 min', fee: 2, lat: 34.007, lng: 36.205, color: '#9B2D3F' },
-  { id: 4, name: 'Fern Bakery', type: 'bakery', rating: 4.6, time: '15-25 min', fee: 2, lat: 34.003, lng: 36.2, color: '#7A5C1E' },
+  { id: 1, name: 'Brital Market', type: 'supermarket', phone: '', rating: 4.7, time: '20-30 min', fee: 2, lat: 34.009, lng: 36.215, color: '#0F5C41' },
+  { id: 2, name: 'Baalbek Mart', type: 'supermarket', phone: '', rating: 4.5, time: '30-40 min', fee: 2, lat: 34.001, lng: 36.218, color: '#2E6F8E' },
+  { id: 3, name: 'Sultan Grill', type: 'restaurant', phone: '', rating: 4.8, time: '25-35 min', fee: 2, lat: 34.007, lng: 36.205, color: '#9B2D3F' },
+  { id: 4, name: 'Fern Bakery', type: 'bakery', phone: '', rating: 4.6, time: '15-25 min', fee: 2, lat: 34.003, lng: 36.2, color: '#7A5C1E' },
 ];
 
 // Customer delivery point (demo)
 export const CUSTOMER_POS = { lat: 33.9965, lng: 36.2065 };
 
 export const INITIAL_USERS = [
-  { id: 1, name: 'Admin', email: 'admin@brit.test', password: 'admin123', role: 'admin' },
-  { id: 2, name: 'Ali', email: 'ali@brit.test', password: 'driver123', role: 'driver', driverId: 1 },
-  { id: 3, name: 'Omar', email: 'omar@brit.test', password: 'driver123', role: 'driver', driverId: 2 },
-  { id: 4, name: 'Sami', email: 'sami@brit.test', password: 'driver123', role: 'driver', driverId: 3 },
-  { id: 5, name: 'Customer', email: 'customer@brit.test', password: 'customer123', role: 'customer' },
+  { id: 1, name: 'Admin', email: 'admin@brit.test', password: 'admin123', role: 'admin', phone: '' },
+  { id: 2, name: 'Ali', email: 'ali@brit.test', password: 'driver123', role: 'driver', driverId: 1, phone: '' },
+  { id: 3, name: 'Mhmd', email: 'mhd@brit.test', password: 'driver123', role: 'driver', driverId: 2, phone: '' },
+  { id: 4, name: 'Sami', email: 'sami@brit.test', password: 'driver123', role: 'driver', driverId: 3, phone: '' },
+  { id: 5, name: 'Customer', email: 'customer@brit.test', password: 'customer123', role: 'customer', phone: '' },
 ];
 
 export const INITIAL_DRIVERS = [
-  { id: 1, name: 'Ali', status: 'available', lat: 34.012, lng: 36.22, rating: 4.8 },
-  { id: 2, name: 'Omar', status: 'available', lat: 33.995, lng: 36.23, rating: 4.4 },
-  { id: 3, name: 'Sami', status: 'available', lat: 34.02, lng: 36.21, rating: 4.6 },
+  { id: 1, name: 'Ali', status: 'available', lat: 34.012, lng: 36.22, rating: 4.8, phone: '' },
+  { id: 2, name: 'Mhmd', status: 'available', lat: 33.995, lng: 36.23, rating: 4.4, phone: '' },
+  { id: 3, name: 'Sami', status: 'available', lat: 34.02, lng: 36.21, rating: 4.6, phone: '' },
 ];
 
 // offers = price of the product in each store. altId = replacement if out of stock.
@@ -54,3 +54,4 @@ export const INITIAL_PRODUCTS = [
   { id: 17, name: 'Croissant', category: 'Bakery', emoji: '🥐', offers: [o(4, 1.2)] },
   { id: 18, name: 'Arabic bread', category: 'Bakery', emoji: '🍞', offers: [o(4, 0.8), o(1, 1.0), o(2, 0.9)] },
 ];
+

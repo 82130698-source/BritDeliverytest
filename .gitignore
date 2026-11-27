@@ -1,5 +1,8 @@
-node_modules
-dist
-.DS_Store
-*.log
+node_modules/
+client/node_modules/
+client/dist/
+server/node_modules/
+server/Data.json
 .env
+*.log
+.DS_Store
