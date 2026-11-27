@@ -1,15 +1,17 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
+import brandLogo from '../assets/britdelivery-logo.svg';
+import { homeFor } from '../routes.js';
 
 export function Header() {
   const { user, t, toggleLang, toggleTheme, theme, logout } = useApp();
   const nav = useNavigate();
   return (
     <header className="topbar">
-      <div className="brand">
-        <span className="logo">📍</span>
+      <Link className="brand" to={user ? homeFor(user.role) : '/'} aria-label="BritDelivery home">
+        <img className="logo-mark" src={brandLogo} alt="BritDelivery" />
         <span><b>Brit</b>Delivery</span>
-      </div>
+      </Link>
       <div className="top-actions">
         {user && <span className="chip">{user.role === 'driver' ? user.name : t(user.role)}</span>}
         <button className="btn ghost" onClick={toggleLang}>{t('langBtn')}</button>

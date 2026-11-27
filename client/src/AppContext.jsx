@@ -18,6 +18,7 @@ const freshState = () => ({
   sessionId: null,
   nextOrderId: 101,
   dispatchMode: 'auto',
+  settings: { deliveryFeePerStore: 2, driverPayoutPerOrder: 2, minimumOrderAmount: 0 },
 });
 
 function load() {
@@ -192,7 +193,8 @@ export function AppProvider({ children }) {
         return { productId: p.id, name: p.name, storeId: c.storeId, qty: c.qty, price: offer.price };
       });
       const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
-      const fee = new Set(items.map((i) => i.storeId)).size * 2;
+      if (subtotal < (state.settings?.minimumOrderAmount ?? 0)) return 'belowMinimum';
+      const fee = new Set(items.map((i) => i.storeId)).size * (state.settings?.deliveryFeePerStore ?? 2);
       const id = state.nextOrderId;
       const order = {
         id, customerId: user.id, driverId: null, status: 'waiting', items, subtotal, fee,
@@ -228,7 +230,10 @@ export function AppProvider({ children }) {
         if (!order) return s;
         let next = {
           ...s,
-          orders: s.orders.map((o) => (o.id === orderId ? { ...o, status: 'delivered', etaMin: 0, deliveredAt: Date.now() } : o)),
+          orders: s.orders.map((o) => (o.id === orderId ? {
+            ...o, status: 'delivered', etaMin: 0, deliveredAt: Date.now(),
+            driverPayout: s.settings?.driverPayoutPerOrder ?? 2,
+          } : o)),
           drivers: s.drivers.map((d) => (d.id === order.driverId ? { ...d, status: 'available' } : d)),
         };
         // A freed driver can take a waiting order in auto mode.
@@ -259,9 +264,18 @@ export function AppProvider({ children }) {
             : p
         ),
       })),
-    resetDemo() {
-      localStorage.removeItem(KEY);
-      setState(freshState());
+    updateAdminSettings(patch) {
+      if (user?.role !== 'admin') return false;
+      const allowed = ['deliveryFeePerStore', 'driverPayoutPerOrder', 'minimumOrderAmount'];
+      const updates = {};
+      for (const key of allowed) {
+        if (!(key in patch)) continue;
+        const value = Number(patch[key]);
+        if (!Number.isFinite(value) || value < 0 || value > 100000) return false;
+        updates[key] = value;
+      }
+      setState((s) => ({ ...s, settings: { ...freshState().settings, ...s.settings, ...updates } }));
+      return true;
     },
     customerPos: CUSTOMER_POS,
     stores: state.stores || STORES,

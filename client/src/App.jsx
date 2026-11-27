@@ -1,4 +1,4 @@
-import { Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './AppContext.jsx';
 import { CustomerShell } from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
@@ -21,20 +21,23 @@ function Guard({ role, children }) {
 }
 
 export default function App() {
+  const location = useLocation();
   return (
-    <Routes>
-      <Route path="/login" element={<Login />} />
-      <Route element={<Guard role="customer"><CustomerShell /></Guard>}>
-        <Route path="/" element={<Home />} />
-        <Route path="/stores" element={<Stores />} />
-        <Route path="/shop" element={<Shop />} />
-        <Route path="/assistant" element={<Assistant />} />
-        <Route path="/cart" element={<Cart />} />
-        <Route path="/orders" element={<Orders />} />
-      </Route>
-      <Route path="/driver" element={<Guard role="driver"><Driver /></Guard>} />
-      <Route path="/admin" element={<Guard role="admin"><Admin /></Guard>} />
-      <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
+    <div className="page-transition" key={location.pathname}>
+      <Routes>
+        <Route path="/login" element={<Login />} />
+        <Route element={<Guard role="customer"><CustomerShell /></Guard>}>
+          <Route path="/" element={<Home />} />
+          <Route path="/stores" element={<Stores />} />
+          <Route path="/shop" element={<Shop />} />
+          <Route path="/assistant" element={<Assistant />} />
+          <Route path="/cart" element={<Cart />} />
+          <Route path="/orders" element={<Orders />} />
+        </Route>
+        <Route path="/driver" element={<Guard role="driver"><Driver /></Guard>} />
+        <Route path="/admin" element={<Guard role="admin"><Admin /></Guard>} />
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
+    </div>
   );
 }

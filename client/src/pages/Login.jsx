@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
 import { Header } from '../components/Layout.jsx';
 import { homeFor } from '../routes.js';
+import brandLogo from '../assets/britdelivery-logo.svg';
 
 export default function Login() {
   const { t, user, login, signup } = useApp();
@@ -35,7 +36,7 @@ export default function Login() {
       <Header />
       <div className="container login-wrap">
         <div className="login-hero">
-          <div className="brand light"><span className="logo">📍</span><span><b className="yellow">Brit</b>Delivery</span></div>
+          <div className="brand light"><img className="logo-mark" src={brandLogo} alt="BritDelivery" /><span><b className="yellow">Brit</b>Delivery</span></div>
           <h2>{t('loginTitle')}</h2>
           <p>{t('loginSub')}</p>
         </div>

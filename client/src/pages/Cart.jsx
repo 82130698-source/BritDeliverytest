@@ -1,9 +1,11 @@
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
 import { money, storeById } from '../utils.js';
 
 export default function Cart() {
   const { t, state, setQty, placeOrder } = useApp();
+  const [orderError, setOrderError] = useState('');
   const nav = useNavigate();
   const lines = state.cart.map((c) => {
     const p = state.products.find((x) => x.id === c.productId);
@@ -23,7 +25,8 @@ export default function Cart() {
   }
 
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
-  const fee = new Set(lines.map((l) => l.storeId)).size * 2;
+  const fee = new Set(lines.map((l) => l.storeId)).size * (state.settings?.deliveryFeePerStore ?? 2);
+  const minimumOrder = state.settings?.minimumOrderAmount ?? 0;
 
   return (
     <>
@@ -48,7 +51,9 @@ export default function Cart() {
         <div className="sum"><span>{t('subtotal')}</span><span>{money(subtotal)}</span></div>
         <div className="sum"><span>{t('deliveryFee')}</span><span>{money(fee)}</span></div>
         <div className="sum total"><span>{t('total')}</span><span>{money(subtotal + fee)}</span></div>
-        <button className="btn accent block" onClick={() => { placeOrder(); nav('/orders'); }}>{t('placeOrder')}</button>
+        {subtotal < minimumOrder && <p className="error" role="status">{t('minimumOrderError').replace('{amount}', money(minimumOrder))}</p>}
+        {orderError && <p className="error" role="status">{orderError}</p>}
+        <button className="btn accent block" onClick={() => { setOrderError(''); const result = placeOrder(); if (result === 'belowMinimum') return setOrderError(t('minimumOrderError').replace('{amount}', money(minimumOrder))); if (result) nav('/orders'); }}>{t('placeOrder')}</button>
       </div>
     </>
   );

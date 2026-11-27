@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp } from '../AppContext.jsx';
 import { Header } from '../components/Layout.jsx';
 import { money, rankDrivers, storeById } from '../utils.js';
@@ -65,8 +65,56 @@ function OrderStatusChart({ orders, t }) {
   </div>;
 }
 
+function AdminSettings({ settings = {}, onSave, t }) {
+  const [draft, setDraft] = useState({
+    deliveryFeePerStore: settings.deliveryFeePerStore ?? 2,
+    driverPayoutPerOrder: settings.driverPayoutPerOrder ?? 2,
+    minimumOrderAmount: settings.minimumOrderAmount ?? 0,
+  });
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    setDraft({
+      deliveryFeePerStore: settings.deliveryFeePerStore ?? 2,
+      driverPayoutPerOrder: settings.driverPayoutPerOrder ?? 2,
+      minimumOrderAmount: settings.minimumOrderAmount ?? 0,
+    });
+  }, [settings.deliveryFeePerStore, settings.driverPayoutPerOrder, settings.minimumOrderAmount]);
+
+  const fields = [
+    ['deliveryFeePerStore', 'deliveryFeePerStore', 'deliveryFeeSettingHelp'],
+    ['driverPayoutPerOrder', 'driverPayoutPerOrder', 'driverPayoutSettingHelp'],
+    ['minimumOrderAmount', 'minimumOrderAmount', 'minimumOrderSettingHelp'],
+  ];
+
+  const save = (event) => {
+    event.preventDefault();
+    const success = onSave(Object.fromEntries(Object.entries(draft).map(([key, value]) => [key, Number(value)])));
+    setSaved(success);
+  };
+
+  return (
+    <form className="admin-settings" onSubmit={save}>
+      <div className="settings-intro"><span className="settings-icon">⚙️</span><div><h2>{t('operationalSettings')}</h2><p className="muted">{t('settingsDescription')}</p></div></div>
+      <div className="settings-grid">
+        {fields.map(([key, label, help]) => (
+          <label className="card setting-card" key={key}>
+            <span className="setting-label">{t(label)}</span>
+            <span className="setting-help muted small">{t(help)}</span>
+            <span className="setting-input-wrap"><span aria-hidden="true">$</span><input type="number" min="0" max="100000" step="0.01" required value={draft[key]} onChange={(e) => { setSaved(false); setDraft({ ...draft, [key]: e.target.value }); }} /></span>
+          </label>
+        ))}
+      </div>
+      <div className="settings-footer">
+        {saved && <span className="small green" role="status">✓ {t('settingsSaved')}</span>}
+        <button className="btn primary" type="submit">{t('saveSettings')}</button>
+      </div>
+    </form>
+  );
+}
+
 export default function Admin() {
-  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, resetDemo } = useApp();
+  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, updateAdminSettings } = useApp();
   const [tab, setTab] = useState('overview');
   const [newUser, setNewUser] = useState({ name: '', email: '', phone: '', password: '', role: 'customer' });
   const [userMessage, setUserMessage] = useState('');
@@ -108,7 +156,7 @@ export default function Admin() {
           ))}
         </aside>
 
-        <main>
+        <main key={tab} className="admin-page-transition">
           <h1>{t(TABS.find((x) => x[0] === tab)[2])}</h1>
 
           {tab === 'overview' && (
@@ -254,10 +302,7 @@ export default function Admin() {
           )}
 
           {tab === 'settings' && (
-            <div className="card">
-              <p className="muted">{t('resetNote')}</p>
-              <button className="btn primary" onClick={() => { if (confirm(t('resetDemo') + '?')) resetDemo(); }}>{t('resetDemo')}</button>
-            </div>
+            <AdminSettings settings={state.settings} onSave={updateAdminSettings} t={t} />
           )}
         </main>
       </div>

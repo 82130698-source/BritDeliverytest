@@ -20,7 +20,7 @@ export default function Driver() {
     const completedAt = o.deliveredAt ?? o.createdAt;
     return completedAt >= monthStart && completedAt < nextMonth;
   });
-  const monthlyEarnings = monthDone.length * 2;
+  const monthlyEarnings = monthDone.reduce((sum, order) => sum + (order.driverPayout ?? state.settings?.driverPayoutPerOrder ?? 2), 0);
 
   const updateLocation = () => {
     if (!navigator.geolocation) {
