@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { INITIAL_USERS, INITIAL_DRIVERS, INITIAL_PRODUCTS, STORES } from './data';
+import { CATEGORIES, INITIAL_ASSISTANT_KNOWLEDGE, INITIAL_USERS, INITIAL_DRIVERS, INITIAL_PRODUCTS, STORES } from './data';
 import { CUSTOMER_POS } from './data';
 import { dict } from './i18n';
 import { rankDrivers, storeById } from './utils';
@@ -13,6 +13,7 @@ const freshState = () => ({
   drivers: INITIAL_DRIVERS,
   stores: STORES,
   products: INITIAL_PRODUCTS,
+  assistantKnowledge: INITIAL_ASSISTANT_KNOWLEDGE,
   orders: [],
   cart: [],
   sessionId: null,
@@ -34,7 +35,7 @@ function load() {
 function dispatchOne(state, orderId) {
   const order = state.orders.find((o) => o.id === orderId);
   if (!order || order.status !== 'waiting' || state.dispatchMode !== 'auto') return state;
-  const store = storeById(order.storeId);
+  const store = storeById(order.storeId, state.stores || STORES);
   const ranked = rankDrivers(state.drivers, store);
   if (!ranked.length) return state;
   const best = ranked[0];
@@ -194,7 +195,11 @@ export function AppProvider({ children }) {
       });
       const subtotal = items.reduce((sum, i) => sum + i.price * i.qty, 0);
       if (subtotal < (state.settings?.minimumOrderAmount ?? 0)) return 'belowMinimum';
-      const fee = new Set(items.map((i) => i.storeId)).size * (state.settings?.deliveryFeePerStore ?? 2);
+      const storeIds = [...new Set(items.map((item) => item.storeId))];
+      const fee = storeIds.reduce((sum, storeId) => {
+        const store = storeById(storeId, state.stores || STORES);
+        return sum + (store?.fee ?? state.settings?.deliveryFeePerStore ?? 2);
+      }, 0);
       const id = state.nextOrderId;
       const order = {
         id, customerId: user.id, driverId: null, status: 'waiting', items, subtotal, fee,
@@ -212,7 +217,7 @@ export function AppProvider({ children }) {
       setState((s) => {
         const order = s.orders.find((o) => o.id === orderId);
         if (!order || order.status !== 'waiting') return s;
-        const selected = rankDrivers(s.drivers, storeById(order.storeId)).find((r) => r.driver.id === driverId);
+        const selected = rankDrivers(s.drivers, storeById(order.storeId, s.stores || STORES)).find((r) => r.driver.id === driverId);
         if (!selected) return s;
         const km = selected.km;
         return {
@@ -255,7 +260,8 @@ export function AppProvider({ children }) {
     },
 
     // ---- admin ----
-    toggleStock: (productId, storeId) =>
+    toggleStock: (productId, storeId) => {
+      if (user?.role !== 'admin') return;
       setState((s) => ({
         ...s,
         products: s.products.map((p) =>
@@ -263,7 +269,98 @@ export function AppProvider({ children }) {
             ? { ...p, offers: p.offers.map((o) => (o.storeId === storeId ? { ...o, inStock: !o.inStock } : o)) }
             : p
         ),
-      })),
+      }));
+    },
+    addStore(storeInput) {
+      if (user?.role !== 'admin') return 'forbidden';
+      const name = String(storeInput.name || '').trim();
+      const type = String(storeInput.type || '');
+      const fee = Number(storeInput.fee);
+      const lat = Number(storeInput.lat);
+      const lng = Number(storeInput.lng);
+      if (!name || !['supermarket', 'restaurant', 'bakery', 'electronics', 'clothing', 'fruit'].includes(type) || !Number.isFinite(fee) || fee < 0 || !Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lng) || lng < -180 || lng > 180) return 'invalid';
+      const nextId = Math.max(0, ...state.stores.map((store) => Number(store.id) || 0)) + 1;
+      const colors = ['#0F5C41', '#2E6F8E', '#9B2D3F', '#7A5C1E', '#6B4E9B'];
+      const store = {
+        id: nextId, name, type, phone: String(storeInput.phone || '').trim(), rating: 5,
+        time: String(storeInput.time || '').trim() || '20-30 min', fee, lat, lng,
+        color: colors[(nextId - 1) % colors.length],
+      };
+      setState((s) => ({ ...s, stores: [...s.stores, store] }));
+      return nextId;
+    },
+    addStoreProduct(storeId, productInput) {
+      if (user?.role !== 'admin') return 'forbidden';
+      const name = String(productInput.name || '').trim();
+      const category = String(productInput.category || '');
+      const price = Number(productInput.price);
+      if (!state.stores.some((store) => store.id === Number(storeId)) || !name || !CATEGORIES.some((item) => item.id === category) || !Number.isFinite(price) || price < 0) return 'invalid';
+      const existing = state.products.find((product) => product.name.trim().toLowerCase() === name.toLowerCase() && product.category === category);
+      if (existing?.offers.some((offer) => offer.storeId === Number(storeId))) return 'exists';
+      const categoryIcon = CATEGORIES.find((item) => item.id === category)?.icon || '📦';
+      if (existing) {
+        setState((s) => ({
+          ...s,
+          products: s.products.map((product) => product.id === existing.id
+            ? { ...product, offers: [...product.offers, { storeId: Number(storeId), price, inStock: true }] }
+            : product),
+        }));
+      } else {
+        const nextId = Math.max(0, ...state.products.map((product) => Number(product.id) || 0)) + 1;
+        setState((s) => ({
+          ...s,
+          products: [...s.products, { id: nextId, name, category, emoji: categoryIcon, offers: [{ storeId: Number(storeId), price, inStock: true }] }],
+        }));
+      }
+      return 'ok';
+    },
+    updateStoreProductPrice(productId, storeId, rawPrice) {
+      if (user?.role !== 'admin') return false;
+      const price = Number(rawPrice);
+      if (!Number.isFinite(price) || price < 0 || price > 100000) return false;
+      setState((s) => ({
+        ...s,
+        products: s.products.map((product) => product.id === productId
+          ? { ...product, offers: product.offers.map((offer) => offer.storeId === storeId ? { ...offer, price } : offer) }
+          : product),
+      }));
+      return true;
+    },
+    removeStoreProduct(productId, storeId) {
+      if (user?.role !== 'admin') return false;
+      setState((s) => ({
+        ...s,
+        products: s.products
+          .map((product) => product.id === productId ? { ...product, offers: product.offers.filter((offer) => offer.storeId !== storeId) } : product)
+          .filter((product) => product.offers.length > 0),
+        cart: s.cart.filter((item) => !(item.productId === productId && item.storeId === storeId)),
+      }));
+      return true;
+    },
+    addAssistantReply(input) {
+      if (user?.role !== 'admin') return 'forbidden';
+      const question = String(input.question || '').trim();
+      const answer = String(input.answer || '').trim();
+      const keywords = String(input.keywords || '').trim();
+      if (!question || !answer) return 'invalid';
+      const id = Math.max(0, ...(state.assistantKnowledge || []).map((entry) => Number(entry.id) || 0)) + 1;
+      setState((s) => ({ ...s, assistantKnowledge: [...(s.assistantKnowledge || []), { id, question, answer, keywords }] }));
+      return id;
+    },
+    updateAssistantReply(id, input) {
+      if (user?.role !== 'admin') return false;
+      const question = String(input.question || '').trim();
+      const answer = String(input.answer || '').trim();
+      const keywords = String(input.keywords || '').trim();
+      if (!question || !answer || !(state.assistantKnowledge || []).some((entry) => entry.id === id)) return false;
+      setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).map((entry) => entry.id === id ? { ...entry, question, answer, keywords } : entry) }));
+      return true;
+    },
+    deleteAssistantReply(id) {
+      if (user?.role !== 'admin') return false;
+      setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).filter((entry) => entry.id !== id) }));
+      return true;
+    },
     updateAdminSettings(patch) {
       if (user?.role !== 'admin') return false;
       const allowed = ['deliveryFeePerStore', 'driverPayoutPerOrder', 'minimumOrderAmount'];

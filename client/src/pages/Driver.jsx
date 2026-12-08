@@ -5,7 +5,7 @@ import MapView from '../components/MapView.jsx';
 import { money, storeById } from '../utils.js';
 
 export default function Driver() {
-  const { t, state, user, customerPos, markDelivered, setDriverStatus, updateDriverLocation } = useApp();
+  const { t, state, stores, user, customerPos, markDelivered, setDriverStatus, updateDriverLocation } = useApp();
   const [locationState, setLocationState] = useState('idle');
   const driver = state.drivers.find((d) => d.id === user.driverId);
   const [manualLat, setManualLat] = useState(String(driver.lat));
@@ -53,7 +53,7 @@ export default function Driver() {
   const first = active[0];
   const markers = [{ lat: driver.lat, lng: driver.lng, emoji: '🛵', label: driver.name }];
   if (first) {
-    const s = storeById(first.storeId);
+    const s = storeById(first.storeId, stores);
     markers.push({ ...s, emoji: '🏬', label: s.name });
     markers.push({ ...customerPos, emoji: '🏠', label: 'Home' });
   }

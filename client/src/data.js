@@ -6,6 +6,9 @@ export const CATEGORIES = [
   { id: 'Dairy', icon: '🥛' },
   { id: 'Meals', icon: '🍔' },
   { id: 'Bakery', icon: '🥐' },
+  { id: 'Fruit', icon: '🍎' },
+  { id: 'Electronics', icon: '🎧' },
+  { id: 'Clothing', icon: '👕' },
 ];
 
 export const STORES = [
@@ -13,6 +16,22 @@ export const STORES = [
   { id: 2, name: 'Baalbek Mart', type: 'supermarket', phone: '', rating: 4.5, time: '30-40 min', fee: 2, lat: 34.001, lng: 36.218, color: '#2E6F8E' },
   { id: 3, name: 'Sultan Grill', type: 'restaurant', phone: '', rating: 4.8, time: '25-35 min', fee: 2, lat: 34.007, lng: 36.205, color: '#9B2D3F' },
   { id: 4, name: 'Fern Bakery', type: 'bakery', phone: '', rating: 4.6, time: '15-25 min', fee: 2, lat: 34.003, lng: 36.2, color: '#7A5C1E' },
+];
+
+// Local assistant replies are editable from Admin → AI assistant.
+export const INITIAL_ASSISTANT_KNOWLEDGE = [
+  { id: 1, question: 'Can I choose a different market for a product?', keywords: 'choose another market, change store, select market, choose store', answer: 'Yes. Select any in-stock market price on a product card before adding it to your cart. The selected store and price will be shown in your cart.' },
+  { id: 2, question: 'Can I choose a different market for a product? (Arabic)', keywords: 'اختيار متجر آخر, تغيير المتجر, اختيار سوق, سعر متجر آخر', answer: 'نعم. اختر سعر أي متجر تتوفر فيه السلعة قبل إضافتها إلى السلة. سيظهر المتجر والسعر الذي اخترته في سلتك.' },
+  { id: 3, question: 'How do I ask the assistant to build a cart?', keywords: 'build a cart, add items by chat, order by chat, make a basket', answer: 'Tell me the products or categories you need. You can include a budget, for example: cleaning supplies under $10.' },
+  { id: 4, question: 'How do I ask the assistant to build a cart? (Arabic)', keywords: 'إنشاء سلة, إضافة منتجات بالمحادثة, اطلب بالمحادثة', answer: 'أخبرني بالمنتجات أو الفئات التي تحتاجها. يمكنك ذكر ميزانيتك أيضاً، مثلاً: مواد تنظيف بأقل من 10 دولارات.' },
+  { id: 5, question: 'What happens if a product is out of stock?', keywords: 'out of stock, unavailable product, missing product', answer: 'Unavailable products are marked in the catalog. If an alternative is configured, the assistant will suggest it.' },
+  { id: 6, question: 'What happens if a product is out of stock? (Arabic)', keywords: 'غير متوفر, نفد المخزون, منتج مفقود', answer: 'تظهر المنتجات غير المتوفرة بوضوح في القائمة. إذا كان هناك بديل محدد، سيقترحه المساعد.' },
+  { id: 7, question: 'Can one order include products from more than one store?', keywords: 'multiple stores, different stores, several shops, more than one store', answer: 'Yes. Add products from different stores to your cart. A delivery fee is added for each store included in the order.' },
+  { id: 8, question: 'هل يمكن أن يحتوي الطلب على منتجات من أكثر من متجر؟', keywords: 'أكثر من متجر, عدة متاجر, متاجر مختلفة, أكثر من سوق', answer: 'نعم. أضف منتجات من متاجر مختلفة إلى السلة. تُضاف رسوم توصيل لكل متجر ضمن الطلب.' },
+  { id: 9, question: 'How can I track my delivery?', keywords: 'track order, delivery status, eta, driver location, where is my order', answer: 'Open Orders to see the order status, the assigned driver, and the estimated delivery time when available.' },
+  { id: 10, question: 'كيف أتابع التوصيل؟', keywords: 'تتبع الطلب, حالة الطلب, وقت الوصول, موقع السائق, أين طلبي', answer: 'افتح صفحة الطلبات لمشاهدة حالة الطلب والسائق المعيّن ووقت الوصول المتوقع عند توفره.' },
+  { id: 11, question: 'How is the delivery fee calculated?', keywords: 'delivery fee, delivery fees, store fee, shipping cost', answer: 'The delivery fee is calculated for each store in your cart. The fee for each store is shown in the cart before you place the order.' },
+  { id: 12, question: 'كيف تُحسب رسوم التوصيل؟', keywords: 'رسوم التوصيل, أجرة التوصيل, رسوم المتجر', answer: 'تُحسب رسوم التوصيل لكل متجر في سلتك. تظهر الرسوم في السلة قبل تأكيد الطلب.' },
 ];
 
 // Customer delivery point (demo)

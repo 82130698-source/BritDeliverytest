@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useApp } from '../AppContext.jsx';
 import { Header } from '../components/Layout.jsx';
+import { CATEGORIES } from '../data.js';
 import { money, rankDrivers, storeById } from '../utils.js';
 
 const TABS = [
@@ -113,8 +114,119 @@ function AdminSettings({ settings = {}, onSave, t }) {
   );
 }
 
+function StoreManagement({ stores, products, defaultFee, t, updatePhone, addStore, addStoreProduct, toggleStock, updateStoreProductPrice, removeStoreProduct }) {
+  const [selectedStoreId, setSelectedStoreId] = useState(() => stores[0]?.id ?? '');
+  const [storeForm, setStoreForm] = useState({ name: '', type: 'supermarket', phone: '', fee: String(defaultFee), time: '20-30 min', lat: '34.009', lng: '36.215' });
+  const [productForm, setProductForm] = useState({ name: '', category: 'Cleaning', price: '' });
+  const [priceDrafts, setPriceDrafts] = useState({});
+  const [message, setMessage] = useState('');
+  const selectedStore = stores.find((store) => store.id === Number(selectedStoreId)) || stores[0];
+  const storeProducts = selectedStore
+    ? products.filter((product) => product.offers.some((offer) => offer.storeId === selectedStore.id))
+    : [];
+
+  const createStore = (event) => {
+    event.preventDefault();
+    const result = addStore(storeForm);
+    if (typeof result === 'number') {
+      setSelectedStoreId(result);
+      setStoreForm({ name: '', type: 'supermarket', phone: '', fee: String(defaultFee), time: '20-30 min', lat: storeForm.lat, lng: storeForm.lng });
+      setMessage('storeCreated');
+    } else setMessage('invalidStore');
+  };
+
+  const createProduct = (event) => {
+    event.preventDefault();
+    if (!selectedStore) return;
+    const result = addStoreProduct(selectedStore.id, productForm);
+    setMessage(result === 'ok' ? 'storeProductCreated' : result === 'exists' ? 'storeProductExists' : 'invalidStoreProduct');
+    if (result === 'ok') setProductForm({ name: '', category: 'Cleaning', price: '' });
+  };
+
+  const savePrice = (product, offer) => {
+    const key = `${selectedStore.id}:${product.id}`;
+    const value = priceDrafts[key] ?? String(offer.price);
+    if (!updateStoreProductPrice(product.id, selectedStore.id, value)) {
+      setMessage('invalidPrice');
+      return;
+    }
+    setPriceDrafts((drafts) => { const next = { ...drafts }; delete next[key]; return next; });
+    setMessage('storeProductPriceSaved');
+  };
+
+  const deleteOffer = (product) => {
+    if (!window.confirm(`${t('removeProductConfirm')} ${product.name}?`)) return;
+    removeStoreProduct(product.id, selectedStore.id);
+    setMessage('storeProductRemoved');
+  };
+
+  return (
+    <div className="store-management">
+      <form className="card user-create" onSubmit={createStore}>
+        <div className="user-create-heading"><span className="user-create-icon" aria-hidden="true">🏬</span><div><h2>{t('addStore')}</h2><p className="muted small">{t('addStoreDescription')}</p></div></div>
+        <div className="user-fields">
+          <label>{t('name')}<input required value={storeForm.name} onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })} /></label>
+          <label>{t('storeType')}<select value={storeForm.type} onChange={(e) => setStoreForm({ ...storeForm, type: e.target.value })}><option value="supermarket">{t('supermarket')}</option><option value="restaurant">{t('restaurant')}</option><option value="bakery">{t('bakery')}</option><option value="electronics">{t('electronics')}</option><option value="clothing">{t('clothing')}</option><option value="fruit">{t('fruitStore')}</option></select></label>
+          <label>{t('phone')}<input type="tel" value={storeForm.phone} onChange={(e) => setStoreForm({ ...storeForm, phone: e.target.value })} /></label>
+          <label>{t('deliveryFee')}<input required type="number" min="0" step="0.01" value={storeForm.fee} onChange={(e) => setStoreForm({ ...storeForm, fee: e.target.value })} /></label>
+          <label>{t('deliveryTime')}<input value={storeForm.time} onChange={(e) => setStoreForm({ ...storeForm, time: e.target.value })} /></label>
+          <label>{t('latitude')}<input required type="number" step="any" min="-90" max="90" value={storeForm.lat} onChange={(e) => setStoreForm({ ...storeForm, lat: e.target.value })} /></label>
+          <label>{t('longitude')}<input required type="number" step="any" min="-180" max="180" value={storeForm.lng} onChange={(e) => setStoreForm({ ...storeForm, lng: e.target.value })} /></label>
+        </div>
+        <div className="user-create-footer">
+          {message && <p className={'small user-form-message ' + (message === 'storeCreated' || message === 'storeProductCreated' || message === 'storeProductPriceSaved' || message === 'storeProductRemoved' ? 'success' : 'failure')} role="status">{t(message)}</p>}
+          <button className="btn primary user-submit" type="submit">＋ {t('addStore')}</button>
+        </div>
+      </form>
+
+      <section className="card store-picker-card">
+        <div className="row-between"><div><h2>{t('stores')}</h2><p className="muted small">{t('chooseStoreToManage')}</p></div><span className="chip">{stores.length}</span></div>
+        <div className="store-picker">
+          {stores.map((store) => (
+            <button type="button" key={store.id} className={'store-picker-option' + (store.id === selectedStore?.id ? ' selected' : '')} aria-pressed={store.id === selectedStore?.id} onClick={() => { setSelectedStoreId(store.id); setMessage(''); }}>
+              <span className="store-picker-mark" style={{ background: store.color }}>🏬</span>
+              <span className="store-picker-info"><b>{store.name}</b><small>{t(store.type)} · {money(store.fee)}</small></span>
+              <span className="store-picker-count">{products.filter((product) => product.offers.some((offer) => offer.storeId === store.id)).length}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {selectedStore && (
+        <section className="card store-product-panel">
+          <div className="row-between store-product-heading"><div><h2>{selectedStore.name}</h2><p className="muted small">{t('manageStoreProducts')}</p></div><input className="phone-input" aria-label={t('phone')} type="tel" placeholder={t('phone')} value={selectedStore.phone || ''} onChange={(e) => updatePhone('stores', selectedStore.id, e.target.value)} /></div>
+          <form className="store-product-form" onSubmit={createProduct}>
+            <label>{t('productName')}<input required value={productForm.name} onChange={(e) => setProductForm({ ...productForm, name: e.target.value })} /></label>
+            <label>{t('category')}<select value={productForm.category} onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}>{CATEGORIES.map((category) => <option key={category.id} value={category.id}>{t('cat_' + category.id)}</option>)}</select></label>
+            <label>{t('price')}<input required type="number" min="0" step="0.01" value={productForm.price} onChange={(e) => setProductForm({ ...productForm, price: e.target.value })} /></label>
+            <button className="btn primary" type="submit">＋ {t('addProduct')}</button>
+          </form>
+          {!storeProducts.length && <p className="muted store-empty">{t('noProductsAtStore')}</p>}
+          <div className="store-product-list">
+            {storeProducts.map((product) => {
+              const offer = product.offers.find((item) => item.storeId === selectedStore.id);
+              const key = `${selectedStore.id}:${product.id}`;
+              return (
+                <div className="store-product-row" key={product.id}>
+                  <div className="store-product-info"><span className="store-product-emoji">{product.emoji}</span><span><b>{product.name}</b><small>{t('cat_' + product.category)}</small></span></div>
+                  <div className="store-product-controls">
+                    <label className="price-control"><span className="muted small">{t('price')}</span><input aria-label={`${t('price')} ${product.name}`} type="number" min="0" step="0.01" value={priceDrafts[key] ?? String(offer.price)} onChange={(e) => setPriceDrafts({ ...priceDrafts, [key]: e.target.value })} /></label>
+                    <button type="button" className="btn ghost" onClick={() => savePrice(product, offer)}>{t('savePrice')}</button>
+                    <button type="button" className={'chip-btn' + (offer.inStock ? ' on' : '')} onClick={() => toggleStock(product.id, selectedStore.id)}>{offer.inStock ? t('stock') : t('outOfStock')}</button>
+                    <button type="button" className="btn ghost danger" onClick={() => deleteOffer(product)}>{t('remove')}</button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
 export default function Admin() {
-  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, updateAdminSettings } = useApp();
+  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, addStore, addStoreProduct, updateStoreProductPrice, removeStoreProduct, updateAdminSettings } = useApp();
   const [tab, setTab] = useState('overview');
   const [newUser, setNewUser] = useState({ name: '', email: '', phone: '', password: '', role: 'customer' });
   const [userMessage, setUserMessage] = useState('');
@@ -210,11 +322,11 @@ export default function Admin() {
               </div>
               {!waiting.length && <p className="muted">{t('noWaiting')}</p>}
               {waiting.map((o) => {
-                const ranked = rankDrivers(state.drivers, storeById(o.storeId));
+                const ranked = rankDrivers(state.drivers, storeById(o.storeId, stores));
                 return (
                   <div className="card" key={o.id}>
                     <div className="row-between">
-                      <b>#{o.id} · {storeById(o.storeId).name}</b>
+                      <b>#{o.id} · {storeById(o.storeId, stores).name}</b>
                       {state.dispatchMode === 'auto' && ranked.length > 0 && <button className="btn accent" onClick={() => dispatchOrder(o.id)}>{t('dispatchNow')}</button>}
                     </div>
                     {!ranked.length && <p className="muted">{t('noDrivers')}</p>}
@@ -258,9 +370,17 @@ export default function Admin() {
           )}
 
           {tab === 'stores' && (
-            <Table
-              head={[t('name'), 'Type', t('phone'), t('rating'), t('deliveryFee'), 'Time']}
-              rows={stores.map((s) => [s.name, t(s.type), <input className="phone-input" type="tel" value={s.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('stores', s.id, e.target.value)} />, '★ ' + s.rating, money(s.fee), s.time])}
+            <StoreManagement
+              stores={stores}
+              products={state.products}
+              defaultFee={state.settings?.deliveryFeePerStore ?? 2}
+              t={t}
+              updatePhone={updatePhone}
+              addStore={addStore}
+              addStoreProduct={addStoreProduct}
+              toggleStock={toggleStock}
+              updateStoreProductPrice={updateStoreProductPrice}
+              removeStoreProduct={removeStoreProduct}
             />
           )}
 

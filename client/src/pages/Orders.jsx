@@ -15,7 +15,7 @@ export default function Orders() {
       <h1>{t('orders')}</h1>
       {user.phone && <p className="muted">{t('yourPhone')}: <a href={`tel:${user.phone}`}>{user.phone}</a></p>}
       {mine.map((o) => {
-        const store = storeById(o.storeId);
+        const store = storeById(o.storeId, stores);
         const orderedStores = [...new Set(o.items.map((item) => item.storeId))]
           .map((id) => stores.find((entry) => entry.id === id)).filter(Boolean);
         const driver = state.drivers.find((d) => d.id === o.driverId);
@@ -30,7 +30,7 @@ export default function Orders() {
             </div>
             <div className="bar"><div className="bar-fill" style={{ width: progress[o.status] + '%' }} /><span>{t(o.status)}</span></div>
             <div className="muted small">
-              {o.items.map((i) => `${i.name} ×${i.qty} (${storeById(i.storeId).name})`).join(', ')}
+              {o.items.map((i) => `${i.name} ×${i.qty} (${storeById(i.storeId, stores)?.name ?? ''})`).join(', ')}
             </div>
             {driver && (
               <div className="muted">

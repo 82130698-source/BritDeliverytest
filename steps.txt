@@ -1,6 +1,0 @@
-BritDelivery project setup
-1. In client, run: npm install
-2. In a terminal in client, start the frontend: npm run dev
-3. In another terminal in server, start the API: npm start
-4. Build the frontend for production from client: npm run build
-The API listens on port 4000. Persistent demo data is saved in server/Data.json.

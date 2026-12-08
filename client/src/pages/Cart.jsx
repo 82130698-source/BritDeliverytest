@@ -4,7 +4,7 @@ import { useApp } from '../AppContext.jsx';
 import { money, storeById } from '../utils.js';
 
 export default function Cart() {
-  const { t, state, setQty, placeOrder } = useApp();
+  const { t, state, stores, setQty, placeOrder } = useApp();
   const [orderError, setOrderError] = useState('');
   const nav = useNavigate();
   const lines = state.cart.map((c) => {
@@ -25,7 +25,10 @@ export default function Cart() {
   }
 
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
-  const fee = new Set(lines.map((l) => l.storeId)).size * (state.settings?.deliveryFeePerStore ?? 2);
+  const fee = [...new Set(lines.map((line) => line.storeId))].reduce((sum, storeId) => {
+    const store = stores.find((item) => item.id === storeId);
+    return sum + (store?.fee ?? state.settings?.deliveryFeePerStore ?? 2);
+  }, 0);
   const minimumOrder = state.settings?.minimumOrderAmount ?? 0;
 
   return (
@@ -37,7 +40,7 @@ export default function Cart() {
             <span className="emoji">{l.p.emoji}</span>
             <div className="grow">
               <b>{l.p.name}</b>
-              <div className="muted small">{storeById(l.storeId).name} · {money(l.price)}</div>
+              <div className="muted small">{storeById(l.storeId, stores).name} · {money(l.price)}</div>
             </div>
             <div className="qty">
               <button onClick={() => setQty(l.productId, l.storeId, l.qty - 1)}>−</button>

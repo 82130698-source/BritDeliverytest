@@ -1,7 +1,7 @@
 import { STORES } from './data';
 
 export const money = (n) => `$${Number(n).toFixed(2)}`;
-export const storeById = (id) => STORES.find((s) => s.id === id);
+export const storeById = (id, stores = STORES) => stores.find((s) => s.id === id);
 
 // distance in km between two points (haversine)
 export function distanceKm(a, b) {

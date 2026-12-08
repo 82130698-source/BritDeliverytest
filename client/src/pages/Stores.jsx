@@ -15,7 +15,7 @@ export default function Stores() {
       <h1>{t('stores')}</h1>
       <input className="search" placeholder={t('searchStores')} value={q} onChange={(e) => setQ(e.target.value)} />
       <div className="chips">
-        {['all', 'supermarket', 'restaurant', 'bakery'].map((k) => (
+        {['all', 'supermarket', 'restaurant', 'bakery', 'electronics', 'clothing', 'fruit'].map((k) => (
           <button key={k} className={'chip-btn' + (type === k ? ' on' : '')} onClick={() => setType(k)}>{t(k)}</button>
         ))}
       </div>

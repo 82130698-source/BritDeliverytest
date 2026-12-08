@@ -1,38 +1,45 @@
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
 import { CATEGORIES } from '../data.js';
 import { bestOffer, money, storeById } from '../utils.js';
 
 function ProductCard({ p, storeId }) {
-  const { t, addToCart, state } = useApp();
-  const selectedStoreId = storeId ? Number(storeId) : null;
-  const best = selectedStoreId
-    ? p.offers.find((offer) => offer.storeId === selectedStoreId && offer.inStock) || null
-    : bestOffer(p);
+  const { t, addToCart, state, stores } = useApp();
+  const [chosenStoreId, setChosenStoreId] = useState(null);
+  const cheapest = bestOffer(p);
+  const best = p.offers.find((offer) => offer.storeId === chosenStoreId && offer.inStock) || cheapest;
   const alt = !best && p.altId ? state.products.find((x) => x.id === p.altId) : null;
-  const altOffer = alt && (selectedStoreId
-    ? alt.offers.find((offer) => offer.storeId === selectedStoreId && offer.inStock)
-    : bestOffer(alt));
-  const offers = selectedStoreId ? p.offers.filter((offer) => offer.storeId === selectedStoreId) : p.offers;
+  const altOffer = alt && bestOffer(alt);
 
   return (
     <div className="card product">
       <div className="thumb">{p.emoji}</div>
       <b>{p.name}</b>
       <span className="pill">{t('cat_' + p.category)}</span>
+      {!storeId && <span className="muted small market-choice-hint">{t('marketChoiceHint')}</span>}
       <div className="offers">
-        {offers.map((o) => {
-          const isBest = best && o.storeId === best.storeId;
+        {p.offers.map((o) => {
+          const isSelected = best?.storeId === o.storeId;
+          const storeName = storeById(o.storeId, stores)?.name ?? '';
           return (
-            <div key={o.storeId} className={'offer' + (isBest ? ' best' : '')}>
-              <span>{storeById(o.storeId).name}{!o.inStock ? ` · ${t('outOfStock')}` : ''}</span>
-              <span>{money(o.price)}{isBest ? ' ✓' : ''}</span>
-            </div>
+            <button
+              key={o.storeId}
+              type="button"
+              className={'offer offer-choice' + (isSelected ? ' best' : '')}
+              onClick={() => o.inStock && setChosenStoreId(o.storeId)}
+              disabled={!o.inStock}
+              aria-pressed={isSelected}
+              aria-label={`${storeName}, ${money(o.price)}${!o.inStock ? `, ${t('outOfStock')}` : ''}`}
+            >
+              <span>{storeName}{!o.inStock ? ` · ${t('outOfStock')}` : ''}</span>
+              <span>{money(o.price)}{isSelected ? ' ✓' : ''}</span>
+            </button>
           );
         })}
       </div>
       {best && (
-        <button className="btn primary block" onClick={() => addToCart(p.id, selectedStoreId || best.storeId)}>
+        <button className="btn primary block" onClick={() => addToCart(p.id, best.storeId)}>
           {t('addToCart')} · {money(best.price)}
         </button>
       )}
@@ -42,7 +49,7 @@ function ProductCard({ p, storeId }) {
           {altOffer && (
             <>
               <div className="muted small">{t('availableAlt')}: {alt.name} · {money(altOffer.price)}</div>
-              <button className="btn accent block" onClick={() => addToCart(alt.id, selectedStoreId || altOffer.storeId)}>{t('addToCart')}</button>
+              <button className="btn accent block" onClick={() => addToCart(alt.id, altOffer.storeId)}>{t('addToCart')}</button>
             </>
           )}
         </>
