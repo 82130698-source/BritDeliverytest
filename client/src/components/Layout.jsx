@@ -33,9 +33,9 @@ export function CustomerShell() {
     ['/assistant', 'assistant'], ['/cart', 'cart'], ['/orders', 'orders'],
   ];
   return (
-    <>
+    <div className="customer-shell">
       <Header />
-      <div className="container">
+      <main className="container customer-container">
         <nav className="tabs">
           {tabs.map(([to, key]) => (
             <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => 'tab' + (isActive ? ' active' : '')}>
@@ -44,7 +44,32 @@ export function CustomerShell() {
           ))}
         </nav>
         <Outlet />
-      </div>
-    </>
+      </main>
+      <footer className="customer-footer">
+        <div className="customer-footer-inner">
+          <div className="customer-footer-about">
+            <Link className="customer-footer-brand" to="/" aria-label="BritDelivery home">
+              <img className="logo-mark" src={brandLogo} alt="" />
+              <span><b>Brit</b>Delivery</span>
+            </Link>
+            <p>{t('footerTagline')}</p>
+          </div>
+          <nav className="customer-footer-links" aria-label={t('footerExplore')}>
+            <strong>{t('footerExplore')}</strong>
+            <Link to="/stores">{t('stores')}</Link>
+            <Link to="/shop">{t('shop')}</Link>
+            <Link to="/assistant">{t('assistant')}</Link>
+          </nav>
+          <div className="customer-footer-note">
+            <span className="customer-footer-mark" aria-hidden="true">✦</span>
+            <span>{t('footerPromise')}</span>
+          </div>
+        </div>
+        <div className="customer-footer-bottom">
+          <span>© {new Date().getFullYear()} BritDelivery</span>
+          <span>{t('footerLocal')}</span>
+        </div>
+      </footer>
+    </div>
   );
 }

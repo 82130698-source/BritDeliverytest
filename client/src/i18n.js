@@ -2,6 +2,8 @@ export const dict = {
   en: {
     home: 'Home', stores: 'Stores', shop: 'Shop', assistant: 'AI assistant', cart: 'Cart', orders: 'My orders',
     logout: 'Log out', customer: 'Customer', driver: 'Driver', admin: 'Admin', langBtn: 'عربي',
+    footerTagline: 'Everyday essentials from the neighborhood, delivered with care.', footerExplore: 'Explore',
+    footerPromise: 'Good local finds, right to your door.', footerLocal: 'Made for your neighborhood.',
     login: 'Log in', signup: 'Sign up', email: 'Email', password: 'Password', name: 'Name', phone: 'Phone',
     phoneHint: 'Include your country code, for example +961.', yourPhone: 'Your contact phone',
     noAccount: 'No account yet?', haveAccount: 'Already have an account?', wrongLogin: 'Wrong email or password.',
@@ -74,6 +76,8 @@ export const dict = {
   ar: {
     home: 'الرئيسية', stores: 'المتاجر', shop: 'التسوق', assistant: 'المساعد الذكي', cart: 'السلة', orders: 'طلباتي',
     logout: 'تسجيل الخروج', customer: 'زبون', driver: 'سائق', admin: 'مدير', langBtn: 'English',
+    footerTagline: 'احتياجاتك اليومية من متاجر الحي، تصلك بكل عناية.', footerExplore: 'اكتشف',
+    footerPromise: 'خيارات محلية مميزة حتى باب منزلك.', footerLocal: 'مصمم لخدمة حيّك.',
     login: 'تسجيل الدخول', signup: 'إنشاء حساب', email: 'البريد الإلكتروني', password: 'كلمة المرور', name: 'الاسم', phone: 'رقم الهاتف',
     phoneHint: 'أضف رمز الدولة، مثلاً +961.', yourPhone: 'رقم التواصل الخاص بك',
     noAccount: 'ليس لديك حساب؟', haveAccount: 'لديك حساب؟', wrongLogin: 'البريد أو كلمة المرور غير صحيحة.',
