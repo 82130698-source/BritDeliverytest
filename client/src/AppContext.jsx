@@ -168,26 +168,43 @@ export function AppProvider({ children }) {
 
     // ---- cart ----
     addToCart(productId, storeId, qty = 1) {
+      const selectedProduct = state.products.find((product) => product.id === productId);
+      const selectedOffer = selectedProduct?.offers?.find((offer) => offer.storeId === storeId);
+      if (!selectedOffer?.inStock || !Number.isFinite(Number(qty)) || Number(qty) < 1) return false;
       setState((s) => {
+        const product = s.products.find((item) => item.id === productId);
+        const offer = product?.offers?.find((item) => item.storeId === storeId);
+        if (!offer?.inStock) return s;
         const found = s.cart.find((c) => c.productId === productId && c.storeId === storeId);
         const cart = found
           ? s.cart.map((c) => (c === found ? { ...c, qty: c.qty + qty } : c))
           : [...s.cart, { productId, storeId, qty }];
         return { ...s, cart };
       });
+      return true;
     },
     setQty(productId, storeId, qty) {
-      setState((s) => ({
-        ...s,
-        cart: s.cart
-          .map((c) => (c.productId === productId && c.storeId === storeId ? { ...c, qty } : c))
-          .filter((c) => c.qty > 0),
-      }));
+      setState((s) => {
+        const product = s.products.find((item) => item.id === productId);
+        const offer = product?.offers?.find((item) => item.storeId === storeId);
+        if (qty > 0 && !offer?.inStock) return s;
+        return {
+          ...s,
+          cart: s.cart
+            .map((c) => (c.productId === productId && c.storeId === storeId ? { ...c, qty } : c))
+            .filter((c) => c.qty > 0),
+        };
+      });
     },
 
     // ---- orders ----
     placeOrder() {
       if (!user || !state.cart.length) return null;
+      const hasUnavailableItem = state.cart.some((item) => {
+        const product = state.products.find((entry) => entry.id === item.productId);
+        return !product?.offers?.some((offer) => offer.storeId === item.storeId && offer.inStock);
+      });
+      if (hasUnavailableItem) return 'outOfStock';
       const items = state.cart.map((c) => {
         const p = state.products.find((x) => x.id === c.productId);
         const offer = p.offers.find((x) => x.storeId === c.storeId);

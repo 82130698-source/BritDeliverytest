@@ -7,10 +7,11 @@ import { bestOffer, money, storeById } from '../utils.js';
 function ProductCard({ p, storeId }) {
   const { t, addToCart, state, stores } = useApp();
   const [chosenStoreId, setChosenStoreId] = useState(null);
-  const cheapest = bestOffer(p);
-  const best = p.offers.find((offer) => offer.storeId === chosenStoreId && offer.inStock) || cheapest;
+  const visibleOffers = storeId ? p.offers.filter((offer) => offer.storeId === Number(storeId)) : p.offers;
+  const cheapest = bestOffer({ ...p, offers: visibleOffers });
+  const best = visibleOffers.find((offer) => offer.storeId === chosenStoreId && offer.inStock) || cheapest;
   const alt = !best && p.altId ? state.products.find((x) => x.id === p.altId) : null;
-  const altOffer = alt && bestOffer(alt);
+  const altOffer = alt && bestOffer({ ...alt, offers: storeId ? alt.offers.filter((offer) => offer.storeId === Number(storeId)) : alt.offers });
 
   return (
     <div className="card product">
@@ -19,7 +20,7 @@ function ProductCard({ p, storeId }) {
       <span className="pill">{t('cat_' + p.category)}</span>
       {!storeId && <span className="muted small market-choice-hint">{t('marketChoiceHint')}</span>}
       <div className="offers">
-        {p.offers.map((o) => {
+        {visibleOffers.map((o) => {
           const isSelected = best?.storeId === o.storeId;
           const storeName = storeById(o.storeId, stores)?.name ?? '';
           return (
