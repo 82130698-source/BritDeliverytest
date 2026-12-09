@@ -44,11 +44,6 @@ export default function Home() {
       <div className="row-between"><h2>{t('stores')}</h2><Link className="btn ghost" to="/stores">{t('seeAll')}</Link></div>
       <div className="grid4">{stores.map((s) => <StoreCard key={s.id} s={s} />)}</div>
 
-      <div className="grid4 features">
-        {[['⚖️', 'f1t', 'f1d'], ['💬', 'f2t', 'f2d'], ['🛵', 'f3t', 'f3d']].map(([e, a, b]) => (
-          <div className="card" key={a}><div className="emoji">{e}</div><b>{t(a)}</b><div className="muted">{t(b)}</div></div>
-        ))}
-      </div>
     </>
   );
 }
