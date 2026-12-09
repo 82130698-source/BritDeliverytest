@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { CATEGORIES, INITIAL_ASSISTANT_KNOWLEDGE, INITIAL_USERS, INITIAL_DRIVERS, INITIAL_PRODUCTS, STORES } from './data';
 import { CUSTOMER_POS } from './data';
 import { dict } from './i18n';
-import { rankDrivers, storeById } from './utils';
+import { isInStock, rankDrivers, storeById } from './utils';
 
 const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
@@ -170,11 +170,11 @@ export function AppProvider({ children }) {
     addToCart(productId, storeId, qty = 1) {
       const selectedProduct = state.products.find((product) => product.id === productId);
       const selectedOffer = selectedProduct?.offers?.find((offer) => offer.storeId === storeId);
-      if (!selectedOffer?.inStock || !Number.isFinite(Number(qty)) || Number(qty) < 1) return false;
+      if (!isInStock(selectedOffer) || !Number.isFinite(Number(qty)) || Number(qty) < 1) return false;
       setState((s) => {
         const product = s.products.find((item) => item.id === productId);
         const offer = product?.offers?.find((item) => item.storeId === storeId);
-        if (!offer?.inStock) return s;
+        if (!isInStock(offer)) return s;
         const found = s.cart.find((c) => c.productId === productId && c.storeId === storeId);
         const cart = found
           ? s.cart.map((c) => (c === found ? { ...c, qty: c.qty + qty } : c))
@@ -187,7 +187,7 @@ export function AppProvider({ children }) {
       setState((s) => {
         const product = s.products.find((item) => item.id === productId);
         const offer = product?.offers?.find((item) => item.storeId === storeId);
-        if (qty > 0 && !offer?.inStock) return s;
+        if (qty > 0 && !isInStock(offer)) return s;
         return {
           ...s,
           cart: s.cart
@@ -202,7 +202,7 @@ export function AppProvider({ children }) {
       if (!user || !state.cart.length) return null;
       const hasUnavailableItem = state.cart.some((item) => {
         const product = state.products.find((entry) => entry.id === item.productId);
-        return !product?.offers?.some((offer) => offer.storeId === item.storeId && offer.inStock);
+        return !product?.offers?.some((offer) => offer.storeId === item.storeId && isInStock(offer));
       });
       if (hasUnavailableItem) return 'outOfStock';
       const items = state.cart.map((c) => {

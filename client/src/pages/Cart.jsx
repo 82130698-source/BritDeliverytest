@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
-import { money, storeById } from '../utils.js';
+import { isInStock, money, storeById } from '../utils.js';
 
 export default function Cart() {
   const { t, state, stores, setQty, placeOrder } = useApp();
@@ -10,7 +10,7 @@ export default function Cart() {
   const lines = state.cart.map((c) => {
     const p = state.products.find((x) => x.id === c.productId);
     const offer = p?.offers?.find((o) => o.storeId === c.storeId);
-    return { ...c, p, price: offer?.price ?? 0, available: Boolean(offer?.inStock) };
+    return { ...c, p, price: offer?.price ?? 0, available: isInStock(offer) };
   });
 
   if (!lines.length) {

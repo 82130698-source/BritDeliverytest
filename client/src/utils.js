@@ -2,6 +2,7 @@ import { STORES } from './data';
 
 export const money = (n) => `$${Number(n).toFixed(2)}`;
 export const storeById = (id, stores = STORES) => stores.find((s) => s.id === id);
+export const isInStock = (offer) => offer?.inStock === true || offer?.inStock === 1 || offer?.inStock === '1' || offer?.inStock === 'true';
 
 // distance in km between two points (haversine)
 export function distanceKm(a, b) {
@@ -17,7 +18,7 @@ export function distanceKm(a, b) {
 
 // cheapest offer that is in stock (or null)
 export function bestOffer(product) {
-  const ok = product.offers.filter((x) => x.inStock);
+  const ok = product.offers.filter(isInStock);
   if (!ok.length) return null;
   return ok.reduce((m, x) => (x.price < m.price ? x : m));
 }

@@ -2,14 +2,16 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
 import { CATEGORIES } from '../data.js';
-import { bestOffer, money, storeById } from '../utils.js';
+import { bestOffer, isInStock, money, storeById } from '../utils.js';
 
 function ProductCard({ p, storeId }) {
   const { t, addToCart, state, stores } = useApp();
   const [chosenStoreId, setChosenStoreId] = useState(null);
   const visibleOffers = storeId ? p.offers.filter((offer) => offer.storeId === Number(storeId)) : p.offers;
   const cheapest = bestOffer({ ...p, offers: visibleOffers });
-  const best = visibleOffers.find((offer) => offer.storeId === chosenStoreId && offer.inStock) || cheapest;
+  const best = chosenStoreId === null
+    ? cheapest
+    : visibleOffers.find((offer) => offer.storeId === chosenStoreId && isInStock(offer)) || null;
   const alt = !best && p.altId ? state.products.find((x) => x.id === p.altId) : null;
   const altOffer = alt && bestOffer({ ...alt, offers: storeId ? alt.offers.filter((offer) => offer.storeId === Number(storeId)) : alt.offers });
 
@@ -28,12 +30,12 @@ function ProductCard({ p, storeId }) {
               key={o.storeId}
               type="button"
               className={'offer offer-choice' + (isSelected ? ' best' : '')}
-              onClick={() => o.inStock && setChosenStoreId(o.storeId)}
-              disabled={!o.inStock}
+              onClick={() => isInStock(o) && setChosenStoreId(o.storeId)}
+              disabled={!isInStock(o)}
               aria-pressed={isSelected}
-              aria-label={`${storeName}, ${money(o.price)}${!o.inStock ? `, ${t('outOfStock')}` : ''}`}
+              aria-label={`${storeName}, ${money(o.price)}${!isInStock(o) ? `, ${t('outOfStock')}` : ''}`}
             >
-              <span>{storeName}{!o.inStock ? ` · ${t('outOfStock')}` : ''}</span>
+              <span>{storeName}{!isInStock(o) ? ` · ${t('outOfStock')}` : ''}</span>
               <span>{money(o.price)}{isSelected ? ' ✓' : ''}</span>
             </button>
           );
