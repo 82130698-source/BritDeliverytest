@@ -36,6 +36,22 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
     if (url.pathname === '/api/health' && req.method === 'GET') return json(res, 200, { ok: true, name: 'BritDelivery API', database: 'MySQL' });
+    if (url.pathname === '/api/tracking' && req.method === 'GET') {
+      const customerId = Number(url.searchParams.get('customerId'));
+      if (!Number.isSafeInteger(customerId) || customerId < 1) return json(res, 400, { error: 'A valid customerId is required.' });
+      return json(res, 200, { orders: await database.readCustomerTracking(customerId) });
+    }
+    const locationRoute = url.pathname.match(/^\/api\/drivers\/(\d+)\/location$/);
+    if (locationRoute && req.method === 'PUT') {
+      const driverId = Number(locationRoute[1]);
+      const coordinates = await body(req);
+      const { lat, lng } = coordinates || {};
+      if (!Number.isSafeInteger(driverId) || driverId < 1 || typeof lat !== 'number' || !Number.isFinite(lat) || lat < -90 || lat > 90 || typeof lng !== 'number' || !Number.isFinite(lng) || lng < -180 || lng > 180) {
+        return json(res, 400, { error: 'Valid driver coordinates are required.' });
+      }
+      const updated = await database.updateDriverLocation(driverId, lat, lng);
+      return updated ? json(res, 200, { ok: true }) : json(res, 404, { error: 'Driver not found.' });
+    }
     if (url.pathname === '/api/state' && req.method === 'GET') return json(res, 200, await database.readState(freshState()));
     if (url.pathname === '/api/state' && req.method === 'PUT') {
       const incoming = await body(req);

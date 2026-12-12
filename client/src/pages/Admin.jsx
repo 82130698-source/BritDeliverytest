@@ -7,7 +7,7 @@ import { money, rankDrivers, storeById } from '../utils.js';
 const TABS = [
   ['overview', '📊', 'overview'], ['orders', '📦', 'ordersN'], ['dispatch', '🧭', 'dispatch'],
   ['drivers', '🛵', 'drivers'], ['products', '🧺', 'products'], ['stores', '🏬', 'storesAdmin'],
-  ['users', '👥', 'users'], ['settings', '⚙️', 'settings'],
+  ['users', '👥', 'users'], ['assistant', '💬', 'assistant'], ['settings', '⚙️', 'settings'],
 ];
 
 function Table({ head, rows }) {
@@ -225,11 +225,50 @@ function StoreManagement({ stores, products, defaultFee, t, updatePhone, addStor
   );
 }
 
+function AssistantKnowledge({ entries = [], t, addReply, updateReply, deleteReply }) {
+  const blank = { question: '', keywords: '', answer: '' };
+  const [draft, setDraft] = useState(blank);
+  const [drafts, setDrafts] = useState({});
+  const [notice, setNotice] = useState('');
+  const saveNew = (event) => {
+    event.preventDefault();
+    const result = addReply(draft);
+    setNotice(result === 'invalid' ? 'invalid' : 'saved');
+    if (result !== 'invalid' && result !== 'forbidden') setDraft(blank);
+  };
+  const saveExisting = (entry) => {
+    const result = updateReply(entry.id, drafts[entry.id] || entry);
+    setNotice(result ? 'saved' : 'invalid');
+  };
+  return <section className="assistant-knowledge">
+    <form className="card user-create" onSubmit={saveNew}>
+      <div className="user-create-heading"><span className="user-create-icon" aria-hidden="true">💬</span><div><h2>{t('assistantKnowledge')}</h2><p className="muted small">{t('assistantKnowledgeHelp')}</p></div></div>
+      <div className="user-fields">
+        <label>{t('assistantQuestion')}<input required value={draft.question} onChange={(e) => setDraft({ ...draft, question: e.target.value })} /></label>
+        <label>{t('assistantKeywords')}<input value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} /></label>
+        <label className="assistant-answer-field">{t('assistantAnswer')}<textarea required rows="3" value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} /></label>
+      </div>
+      <div className="user-create-footer">{notice && <span className="small green" role="status">{notice === 'saved' ? '✓ ' + t('assistantReplySaved') : t('invalidAssistantReply')}</span>}<button className="btn primary user-submit">＋ {t('assistantAddReply')}</button></div>
+    </form>
+    {entries.map((entry) => {
+      const current = drafts[entry.id] || entry;
+      return <div className="card assistant-reply-card" key={entry.id}>
+        <label>{t('assistantQuestion')}<input value={current.question} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, question: e.target.value } })} /></label>
+        <label>{t('assistantKeywords')}<input value={current.keywords || ''} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, keywords: e.target.value } })} /></label>
+        <label>{t('assistantAnswer')}<textarea rows="3" value={current.answer} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, answer: e.target.value } })} /></label>
+        <div className="top-actions"><button type="button" className="btn primary" onClick={() => saveExisting(entry)}>{t('assistantSaveReply')}</button><button type="button" className="btn ghost danger" onClick={() => deleteReply(entry.id)}>{t('assistantDeleteReply')}</button></div>
+      </div>;
+    })}
+  </section>;
+}
+
 export default function Admin() {
-  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, deleteUser, addStore, addStoreProduct, updateStoreProductPrice, removeStoreProduct, updateAdminSettings } = useApp();
+  const { t, state, stores, toggleStock, assignDriver, dispatchOrder, setDispatchMode, updatePhone, addUser, addStore, addStoreProduct, updateStoreProductPrice, removeStoreProduct, updateAdminSettings, addAssistantReply, updateAssistantReply, deleteAssistantReply, refreshUsers } = useApp();
   const [tab, setTab] = useState('overview');
   const [newUser, setNewUser] = useState({ name: '', email: '', phone: '', password: '', role: 'customer' });
   const [userMessage, setUserMessage] = useState('');
+  const [usersRefreshing, setUsersRefreshing] = useState(false);
+  const [usersRefreshMessage, setUsersRefreshMessage] = useState('');
 
   const orders = state.orders;
   const waiting = orders.filter((o) => o.status === 'waiting');
@@ -248,11 +287,16 @@ export default function Admin() {
     if (result === 'ok') setNewUser({ name: '', email: '', phone: '', password: '', role: 'customer' });
   };
 
-  const removeUser = (person) => {
-    if (!window.confirm(`${t('deleteUserConfirm')} ${person.name}?`)) return;
-    const result = deleteUser(person.id);
-    setUserMessage(result === 'ok' ? 'userDeleted' : result === 'active' ? 'userHasActiveDelivery' : result === 'lastAdmin' ? 'lastAdminCannotDelete' : result === 'self' ? 'cannotDeleteSelf' : 'userDeleteFailed');
+  const syncUsers = async () => {
+    setUsersRefreshing(true);
+    const ok = await refreshUsers();
+    setUsersRefreshing(false);
+    setUsersRefreshMessage(ok ? 'usersRefreshed' : 'usersRefreshFailed');
   };
+
+  useEffect(() => {
+    if (tab === 'users') syncUsers();
+  }, [tab]);
 
   const stat = (icon, label, value) => (
     <div className="card" key={label}><div className="emoji">{icon}</div><div className="muted small">{label}</div><b className="green big-num">{value}</b></div>
@@ -386,6 +430,11 @@ export default function Admin() {
 
           {tab === 'users' && (
             <>
+              <div className="row-between users-refresh-bar">
+                <p className="muted small">{t('usersDatabaseNote')}</p>
+                <button type="button" className="btn ghost" onClick={syncUsers} disabled={usersRefreshing}>{usersRefreshing ? t('refreshing') : t('refreshUsers')}</button>
+              </div>
+              {usersRefreshMessage && <p className="small muted" role="status">{t(usersRefreshMessage)}</p>}
               <form className="card user-create" onSubmit={createUser}>
                 <div className="user-create-heading">
                   <span className="user-create-icon" aria-hidden="true">＋</span>
@@ -415,8 +464,8 @@ export default function Admin() {
                 </div>
               </form>
               <Table
-                head={[t('name'), t('email'), t('phone'), t('role'), t('actions')]}
-                rows={state.users.map((u) => [u.name, u.email, <input className="phone-input" type="tel" value={u.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('users', u.id, e.target.value)} />, t(u.role), <button className="btn ghost" onClick={() => removeUser(u)}>{t('delete')}</button>])}
+                head={[t('name'), t('email'), t('phone'), t('role')]}
+                rows={state.users.map((u) => [u.name, u.email, <input className="phone-input" type="tel" value={u.phone || ''} placeholder={t('phone')} onChange={(e) => updatePhone('users', u.id, e.target.value)} />, t(u.role)])}
               />
             </>
           )}
@@ -424,6 +473,8 @@ export default function Admin() {
           {tab === 'settings' && (
             <AdminSettings settings={state.settings} onSave={updateAdminSettings} t={t} />
           )}
+
+          {tab === 'assistant' && <AssistantKnowledge entries={state.assistantKnowledge || []} t={t} addReply={addAssistantReply} updateReply={updateAssistantReply} deleteReply={deleteAssistantReply} />}
         </main>
       </div>
     </>

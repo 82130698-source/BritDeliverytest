@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useApp } from '../AppContext.jsx';
-import { askAssistant, money } from '../utils.js';
+import { answerAssistantQuestion, matchAssistantKnowledge, money } from '../utils.js';
 
 export default function Assistant() {
   const { t, state, addToCart } = useApp();
@@ -12,16 +12,13 @@ export default function Assistant() {
 
   function send(q) {
     if (!q.trim()) return;
-    const r = askAssistant(q, state.products);
+    const reply = matchAssistantKnowledge(q, state.assistantKnowledge || [])?.answer
+      ? { text: matchAssistantKnowledge(q, state.assistantKnowledge || []).answer }
+      : answerAssistantQuestion(q, state, t);
     const msgs = [{ from: 'me', text: q }];
-    if (!r.found || !r.items.length) {
-      msgs.push({ from: 'bot', text: t('aNone') });
-    } else {
-      const notes = [];
-      r.alternatives.forEach((a) => notes.push(`${a.from.name} ${t('aAlt')} ${a.to.name}.`));
-      if (r.dropped.length) notes.push(`${t('aDropped')}: ${r.dropped.map((d) => d.product.name).join(', ')}.`);
-      msgs.push({ from: 'bot', text: t('aReply'), result: r, notes });
-    }
+    msgs.push(reply
+      ? { from: 'bot', ...reply }
+      : { from: 'bot', text: t('assistantUnknown'), suggestions: ['sug1', 'sug2', 'sug3', 'assistantAskPrice', 'assistantAskOrder'] });
     setMessages((m) => [...m, ...msgs]);
     setText('');
   }
@@ -44,7 +41,7 @@ export default function Assistant() {
     <>
       <div className="row-between">
         <h1>{t('assistant')}</h1>
-        <span className="chip">{t('demoNote')}</span>
+        <span className="chip">{t('localAssistant')}</span>
       </div>
       <div className="chat">
         {messages.map((m, i) => (
@@ -66,11 +63,14 @@ export default function Assistant() {
                 <button className="btn primary" onClick={() => addAll(m.result, i)}>{t('addAll')}</button>
               </div>
             )}
+            {m.offers && <div className="suggest">{m.offers.map(({ store, price }) => <div className="offer" key={store.id}><span>{store.name}</span><b>{money(price)}</b></div>)}</div>}
+            {m.products && <div className="suggest">{m.products.map(({ product, offer }) => <button key={product.id} className="offer offer-choice" onClick={() => addToCart(product.id, offer.storeId)}><span>{product.emoji} {product.name} · {offer.price}</span><b>{t('addToCart')}</b></button>)}</div>}
+            {m.suggestions && <div className="chips">{m.suggestions.map((key) => <button key={key} className="chip-btn" onClick={() => send(t(key))}>{t(key)}</button>)}</div>}
           </div>
         ))}
       </div>
       <div className="chips">
-        {['sug1', 'sug2', 'sug3'].map((k) => (
+        {['sug1', 'sug2', 'sug3', 'assistantAskPrice', 'assistantAskOrder'].map((k) => (
           <button key={k} className="chip-btn" onClick={() => send(t(k))}>{t(k)}</button>
         ))}
       </div>

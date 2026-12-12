@@ -106,6 +106,45 @@ export async function readState(freshState) {
   return { ...freshState, ...metadata, users, drivers, stores, products, orders, cart: cartRows.map((row) => ({ productId: Number(row.product_id), storeId: Number(row.store_id), qty: Number(row.quantity) })), assistantKnowledge: knowledgeRows.map((row) => ({ id: Number(row.id), question: row.question, keywords: row.keywords, answer: row.answer })) };
 }
 
+export async function updateDriverLocation(driverId, latitude, longitude, updatedAt = Date.now()) {
+  const [result] = await pool.execute(
+    'UPDATE drivers SET latitude=?,longitude=?,location_updated_at=? WHERE id=?',
+    [latitude, longitude, updatedAt, driverId],
+  );
+  return result.affectedRows > 0;
+}
+
+export async function readCustomerTracking(customerId) {
+  const [rows] = await pool.execute(
+    `SELECT o.id,o.status,o.driver_id,o.eta_minutes,o.delivered_at,o.driver_payout,
+            d.status AS driver_status,d.latitude,d.longitude,d.location_updated_at,
+            u.name AS driver_name,u.phone AS driver_phone
+       FROM orders o
+       LEFT JOIN drivers d ON d.id=o.driver_id
+       LEFT JOIN users u ON u.id=d.user_id
+      WHERE o.customer_id=?
+      ORDER BY o.created_at DESC,o.id DESC`,
+    [customerId],
+  );
+  return rows.map((row) => ({
+    id: Number(row.id),
+    status: row.status,
+    driverId: row.driver_id == null ? null : Number(row.driver_id),
+    etaMin: row.eta_minutes == null ? null : Number(row.eta_minutes),
+    ...(row.delivered_at == null ? {} : { deliveredAt: Number(row.delivered_at) }),
+    ...(row.driver_payout == null ? {} : { driverPayout: Number(row.driver_payout) }),
+    ...(row.driver_id == null ? {} : {
+      driver: {
+        id: Number(row.driver_id), name: row.driver_name, phone: row.driver_phone,
+        status: row.driver_status,
+        lat: row.latitude == null ? null : Number(row.latitude),
+        lng: row.longitude == null ? null : Number(row.longitude),
+        ...(row.location_updated_at == null ? {} : { locationUpdatedAt: Number(row.location_updated_at) }),
+      },
+    }),
+  }));
+}
+
 export async function saveState(state) {
   const connection = await pool.getConnection();
   try {

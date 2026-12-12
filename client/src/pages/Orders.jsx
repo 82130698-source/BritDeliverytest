@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useApp } from '../AppContext.jsx';
 import MapView from '../components/MapView.jsx';
 import { money, storeById } from '../utils.js';
@@ -5,8 +6,19 @@ import { money, storeById } from '../utils.js';
 const progress = { waiting: 15, on_the_way: 55, delivered: 100 };
 
 export default function Orders() {
-  const { t, state, user, customerPos, stores } = useApp();
+  const { t, state, user, customerPos, stores, refreshTracking } = useApp();
   const mine = state.orders.filter((o) => o.customerId === user.id);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => { if (active) refreshTracking(user.id); };
+    refresh();
+    const timer = window.setInterval(refresh, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [user.id]);
 
   if (!mine.length) return <><h1>{t('orders')}</h1>{user.phone && <p className="muted">{t('yourPhone')}: <a href={`tel:${user.phone}`}>{user.phone}</a></p>}<p className="muted">{t('noOrders')}</p></>;
 

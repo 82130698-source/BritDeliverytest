@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../AppContext.jsx';
 import { Header } from '../components/Layout.jsx';
 import MapView from '../components/MapView.jsx';
@@ -7,6 +7,9 @@ import { money, storeById } from '../utils.js';
 export default function Driver() {
   const { t, state, stores, user, customerPos, markDelivered, setDriverStatus, updateDriverLocation } = useApp();
   const [locationState, setLocationState] = useState('idle');
+  const [liveTracking, setLiveTracking] = useState(false);
+  const liveTimerRef = useRef(null);
+  const positionPendingRef = useRef(false);
   const driver = state.drivers.find((d) => d.id === user.driverId);
   const [manualLat, setManualLat] = useState(String(driver.lat));
   const [manualLng, setManualLng] = useState(String(driver.lng));
@@ -22,23 +25,60 @@ export default function Driver() {
   });
   const monthlyEarnings = monthDone.reduce((sum, order) => sum + (order.driverPayout ?? state.settings?.driverPayoutPerOrder ?? 2), 0);
 
+  useEffect(() => () => {
+    if (liveTimerRef.current) window.clearInterval(liveTimerRef.current);
+  }, []);
+
+  const readAndSaveLocation = () => {
+    if (!navigator.geolocation) {
+      setLocationState('unavailable');
+      return;
+    }
+    if (positionPendingRef.current) return;
+    positionPendingRef.current = true;
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        setManualLat(String(coords.latitude));
+        setManualLng(String(coords.longitude));
+        const saved = await updateDriverLocation(driver.id, coords.latitude, coords.longitude);
+        positionPendingRef.current = false;
+        setLocationState(saved ? 'updated' : 'syncError');
+      },
+      () => {
+        positionPendingRef.current = false;
+        setLocationState('error');
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
+    );
+  };
+
+  const toggleLiveTracking = () => {
+    if (liveTimerRef.current) {
+      window.clearInterval(liveTimerRef.current);
+      liveTimerRef.current = null;
+      setLiveTracking(false);
+      return;
+    }
+    if (!navigator.geolocation) {
+      setLocationState('unavailable');
+      return;
+    }
+    setLiveTracking(true);
+    setLocationState('loading');
+    readAndSaveLocation();
+    liveTimerRef.current = window.setInterval(readAndSaveLocation, 10000);
+  };
+
   const updateLocation = () => {
     if (!navigator.geolocation) {
       setLocationState('unavailable');
       return;
     }
     setLocationState('loading');
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        updateDriverLocation(driver.id, coords.latitude, coords.longitude);
-        setLocationState('updated');
-      },
-      () => setLocationState('error'),
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 },
-    );
+    readAndSaveLocation();
   };
 
-  const saveManualLocation = (event) => {
+  const saveManualLocation = async (event) => {
     event.preventDefault();
     const lat = Number(manualLat);
     const lng = Number(manualLng);
@@ -46,8 +86,8 @@ export default function Driver() {
       setLocationState('invalid');
       return;
     }
-    updateDriverLocation(driver.id, lat, lng);
-    setLocationState('updated');
+    const saved = await updateDriverLocation(driver.id, lat, lng);
+    setLocationState(saved ? 'updated' : 'syncError');
   };
 
   const first = active[0];
@@ -81,6 +121,16 @@ export default function Driver() {
           <div className="card"><div className="muted small">{t('completed')}</div><b className="green big-num">{done.length}</b></div>
         </div>
 
+        {active.length > 0 && (
+          <div className="driver-order-notice" role="alert" aria-live="assertive">
+            <span className="driver-order-notice-icon" aria-hidden="true">🔔</span>
+            <div>
+              <strong>{t(active.length === 1 ? 'driverOrderNotice' : 'driverOrdersNotice')}</strong>
+              <p>{active.map((order) => `#${order.id}`).join(', ')}</p>
+            </div>
+          </div>
+        )}
+
         <h2>{t('assigned')}</h2>
         {!active.length && <p className="muted">{t('noAssigned')}</p>}
         {active.map((o) => (
@@ -91,12 +141,16 @@ export default function Driver() {
         ))}
 
         <MapView markers={markers} height={240} />
+        <button className={'btn ' + (liveTracking ? 'accent' : 'primary')} onClick={toggleLiveTracking}>
+          {t(liveTracking ? 'stopLiveLocation' : 'startLiveLocation')}
+        </button>
+        {liveTracking && <p className="muted small" role="status">{t('liveLocationEnabled')}</p>}
         <button className="btn ghost" onClick={updateLocation} disabled={locationState === 'loading'}>
           📍 {locationState === 'loading' ? t('locationUpdating') : t('updateLoc')}
         </button>
         {locationState !== 'idle' && locationState !== 'loading' && (
           <p className={'small ' + (locationState === 'updated' ? 'green' : 'muted')} role="status">
-            {t(locationState === 'updated' ? 'locationUpdated' : locationState === 'unavailable' ? 'locationUnavailable' : locationState === 'invalid' ? 'invalidLocation' : 'locationDenied')}
+            {t(locationState === 'updated' ? 'locationUpdated' : locationState === 'syncError' ? 'locationSyncFailed' : locationState === 'unavailable' ? 'locationUnavailable' : locationState === 'invalid' ? 'invalidLocation' : 'locationDenied')}
           </p>
         )}
         <form className="hero-form" onSubmit={saveManualLocation}>

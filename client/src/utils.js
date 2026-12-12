@@ -79,3 +79,76 @@ export function askAssistant(text, products) {
   const usedAlternatives = alternatives.filter((a) => items.some((i) => i.product.id === a.to.id));
   return { items, alternatives: usedAlternatives, dropped, budget, total: total(), found: matched.length > 0 };
 }
+
+const normalizeAssistantText = (value) => String(value || '')
+  .toLocaleLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+
+// Local FAQ matching: only return owner-authored knowledge above a conservative score.
+export function matchAssistantKnowledge(question, knowledge = []) {
+  const normalized = normalizeAssistantText(question);
+  const words = new Set(normalized.split(' ').filter((word) => word.length > 1));
+  let match = null;
+  let bestScore = 0;
+
+  for (const entry of knowledge) {
+    const candidates = [entry.question, ...(entry.keywords || '').split(',')]
+      .map(normalizeAssistantText).filter(Boolean);
+    let score = 0;
+    for (const candidate of candidates) {
+      if (normalized === candidate) score = Math.max(score, 1);
+      else if (candidate.length > 4 && normalized.includes(candidate)) score = Math.max(score, 0.9);
+      else {
+        const terms = candidate.split(' ').filter((word) => word.length > 1);
+        if (terms.length) {
+          const overlap = terms.filter((word) => words.has(word)).length / terms.length;
+          score = Math.max(score, overlap * Math.min(1, terms.length / 2));
+        }
+      }
+    }
+    if (score > bestScore) { bestScore = score; match = entry; }
+  }
+  return bestScore >= 0.6 ? match : null;
+}
+
+// Answer common questions from the current local app state, never an external AI service.
+export function answerAssistantQuestion(question, state, t) {
+  const q = normalizeAssistantText(question);
+  const productIntent = /price|cost|how much|product|available|stock|cheapest|سعر|بكم|منتج|متوفر|متوفرة|كم/.test(q);
+  if (productIntent) {
+    const product = (state.products || []).find((item) => q.includes(normalizeAssistantText(item.name)));
+    if (product) {
+      const offers = (product.offers || []).filter(isInStock).map((offer) => ({
+        store: storeById(offer.storeId, state.stores || STORES), price: Number(offer.price),
+      })).filter((offer) => offer.store).sort((a, b) => a.price - b.price);
+      if (!offers.length) return { text: t('assistantProductUnavailable').replace('{product}', product.name) };
+      return { text: t('assistantProductPrices').replace('{product}', product.name), offers };
+    }
+    const category = (state.products || []).some((item) => q.includes(normalizeAssistantText(item.category)));
+    if (category) {
+      const matching = (state.products || []).filter((item) => q.includes(normalizeAssistantText(item.category)));
+      const available = matching.map((product) => ({ product, offer: bestOffer(product) })).filter((item) => item.offer).slice(0, 8);
+      if (available.length) return { text: t('assistantCategoryResults'), products: available };
+    }
+  }
+
+  if (/order|delivery|track|status|طلب|توصيل|وين|حالة/.test(q)) {
+    if (/order|track|status|طلب|وين|حالة/.test(q)) {
+      const orders = (state.orders || []).filter((order) => order.customerId === state.sessionId);
+      if (orders.length) return { text: t('assistantOrderStatus').replace('{status}', t(orders[0].status)).replace('{id}', orders[0].id) };
+      return { text: t('assistantNoOrders') };
+    }
+    return { text: t('assistantDeliveryInfo') };
+  }
+  if (/store|market|shop|متجر|سوق|محل/.test(q)) {
+    const stores = state.stores || STORES;
+    return stores.length
+      ? { text: `${t('assistantStores')}: ${stores.map((store) => store.name).join(', ')}.` }
+      : null;
+  }
+  return null;
+}

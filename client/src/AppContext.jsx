@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { CATEGORIES, INITIAL_ASSISTANT_KNOWLEDGE, INITIAL_USERS, INITIAL_DRIVERS, INITIAL_PRODUCTS, STORES } from './data';
 import { CUSTOMER_POS } from './data';
 import { dict } from './i18n';
@@ -58,6 +58,7 @@ function dispatchWaiting(state) {
 export function AppProvider({ children }) {
   const [state, setState] = useState(load);
   const [serverReady, setServerReady] = useState(false);
+  const skipNextSyncRef = useRef(false);
   const [lang, setLang] = useState(() => localStorage.getItem('brit_lang') || 'en');
   const [theme, setTheme] = useState(() => localStorage.getItem('brit_theme') || 'light');
 
@@ -87,6 +88,10 @@ export function AppProvider({ children }) {
 
   useEffect(() => {
     if (!serverReady) return;
+    if (skipNextSyncRef.current) {
+      skipNextSyncRef.current = false;
+      return;
+    }
     const timer = setTimeout(() => {
       fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) }).catch(() => {});
     }, 150);
@@ -107,6 +112,58 @@ export function AppProvider({ children }) {
 
   const api = {
     state, lang, theme, t, user,
+    async refreshUsers() {
+      try {
+        const response = await fetch('/api/state', { cache: 'no-store' });
+        if (!response.ok) return false;
+        const remote = await response.json();
+        const remoteUsers = remote?.users;
+        if (!Array.isArray(remoteUsers)) return false;
+        const users = remoteUsers.map((item) => {
+          const seed = INITIAL_USERS.find((entry) => entry.id === item.id);
+          return { ...seed, ...item, phone: item.phone ?? seed?.phone ?? '' };
+        });
+        setState((current) => ({ ...current, users }));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async refreshTracking(customerId) {
+      try {
+        const response = await fetch(`/api/tracking?customerId=${encodeURIComponent(customerId)}`, { cache: 'no-store' });
+        if (!response.ok) return false;
+        const result = await response.json();
+        if (!Array.isArray(result?.orders)) return false;
+        const orderUpdates = new Map(result.orders.map((order) => [String(order.id), order]));
+        const driverUpdates = new Map(result.orders.filter((order) => order.driver).map((order) => [String(order.driver.id), order.driver]));
+        setState((current) => {
+          let changed = false;
+          const orders = current.orders.map((order) => {
+            const remote = orderUpdates.get(String(order.id));
+            if (!remote) return order;
+            const updated = { ...order, driverId: remote.driverId, status: remote.status, etaMin: remote.etaMin };
+            if (remote.deliveredAt != null) updated.deliveredAt = remote.deliveredAt;
+            if (remote.driverPayout != null) updated.driverPayout = remote.driverPayout;
+            if (order.driverId !== updated.driverId || order.status !== updated.status || order.etaMin !== updated.etaMin || order.deliveredAt !== updated.deliveredAt || order.driverPayout !== updated.driverPayout) changed = true;
+            return changed ? updated : order;
+          });
+          const drivers = current.drivers.map((driver) => {
+            const remote = driverUpdates.get(String(driver.id));
+            if (!remote) return driver;
+            const updated = { ...driver, status: remote.status, lat: remote.lat, lng: remote.lng, locationUpdatedAt: remote.locationUpdatedAt };
+            if (driver.status !== updated.status || driver.lat !== updated.lat || driver.lng !== updated.lng || driver.locationUpdatedAt !== updated.locationUpdatedAt) changed = true;
+            return updated;
+          });
+          if (!changed) return current;
+          skipNextSyncRef.current = true;
+          return { ...current, orders, drivers };
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
     toggleLang: () => setLang((l) => (l === 'en' ? 'ar' : 'en')),
     toggleTheme: () => setTheme((x) => (x === 'light' ? 'dark' : 'light')),
 
@@ -145,23 +202,6 @@ export function AppProvider({ children }) {
         role, phone: String(phone).trim(), ...(driver ? { driverId: driver.id } : {}),
       };
       setState((s) => ({ ...s, users: [...s.users, newUser], drivers: driver ? [...s.drivers, driver] : s.drivers }));
-      return 'ok';
-    },
-    deleteUser(userId) {
-      if (user?.role !== 'admin') return 'forbidden';
-      const target = state.users.find((u) => u.id === userId);
-      if (!target) return 'missing';
-      if (target.id === user.id) return 'self';
-      if (target.role === 'admin' && state.users.filter((u) => u.role === 'admin').length <= 1) return 'lastAdmin';
-      if (target.driverId && state.orders.some((o) => o.driverId === target.driverId && o.status === 'on_the_way')) return 'active';
-
-      setState((s) => ({
-        ...s,
-        users: s.users.filter((u) => u.id !== userId),
-        drivers: target.driverId ? s.drivers.filter((d) => d.id !== target.driverId) : s.drivers,
-        orders: target.role === 'customer' ? s.orders.filter((o) => o.customerId !== userId) : s.orders,
-        sessionId: s.sessionId === userId ? null : s.sessionId,
-      }));
       return 'ok';
     },
     logout: () => setState((s) => ({ ...s, sessionId: null })),
@@ -266,14 +306,25 @@ export function AppProvider({ children }) {
     // ---- drivers ----
     setDriverStatus: (driverId, status) =>
       setState((s) => dispatchWaiting({ ...s, drivers: s.drivers.map((d) => (d.id === driverId ? { ...d, status } : d)) })),
-    updateDriverLocation(driverId, lat, lng) {
+    async updateDriverLocation(driverId, lat, lng) {
       const latitude = Number(lat);
       const longitude = Number(lng);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
+      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return false;
+      const locationUpdatedAt = Date.now();
+      skipNextSyncRef.current = true;
       setState((s) => ({
         ...s,
-        drivers: s.drivers.map((d) => d.id === driverId ? { ...d, lat: latitude, lng: longitude, locationUpdatedAt: Date.now() } : d),
+        drivers: s.drivers.map((d) => d.id === driverId ? { ...d, lat: latitude, lng: longitude, locationUpdatedAt } : d),
       }));
+      try {
+        const response = await fetch(`/api/drivers/${encodeURIComponent(driverId)}/location`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ lat: latitude, lng: longitude }),
+        });
+        return response.ok;
+      } catch {
+        return false;
+      }
     },
 
     // ---- admin ----
