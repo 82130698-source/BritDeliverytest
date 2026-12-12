@@ -5,7 +5,7 @@ import MapView from '../components/MapView.jsx';
 import { money, storeById } from '../utils.js';
 
 export default function Driver() {
-  const { t, state, stores, user, customerPos, markDelivered, setDriverStatus, updateDriverLocation } = useApp();
+  const { t, lang, state, stores, user, customerPos, markDelivered, setDriverStatus, updateDriverLocation } = useApp();
   const [locationState, setLocationState] = useState('idle');
   const [liveTracking, setLiveTracking] = useState(false);
   const liveTimerRef = useRef(null);
@@ -133,12 +133,36 @@ export default function Driver() {
 
         <h2>{t('assigned')}</h2>
         {!active.length && <p className="muted">{t('noAssigned')}</p>}
-        {active.map((o) => (
-          <div className="card row-between" key={o.id}>
-            <span><b>#{o.id}</b> <span className="pill">{t(o.status)}</span> <span className="muted small">{money(o.total)}</span></span>
-            <button className="btn primary" onClick={() => markDelivered(o.id)}>{t('markDelivered')}</button>
-          </div>
-        ))}
+        {active.map((o) => {
+          const orderStores = [...new Set((o.items || []).map((item) => item.storeId))]
+            .map((storeId) => storeById(storeId, stores)).filter(Boolean);
+          return (
+            <section className="card driver-order-card" key={o.id}>
+              <div className="row-between">
+                <span><b>#{o.id}</b> <span className="pill">{t(o.status)}</span></span>
+                <b className="green">{money(o.total)}</b>
+              </div>
+              <h3>{lang === 'ar' ? 'استلم هذه المنتجات من كل متجر' : 'Pick up these items from each market'}</h3>
+              {!orderStores.length && <p className="muted small">{lang === 'ar' ? 'تفاصيل المنتجات غير متاحة.' : 'Order item details are unavailable.'}</p>}
+              {orderStores.map((market) => (
+                <div className="card" key={market.id}>
+                  <div className="row-between">
+                    <strong>🏬 {market.name}</strong>
+                    {market.phone && <a href={`tel:${market.phone}`}>{lang === 'ar' ? 'اتصل بالمتجر' : 'Call market'}</a>}
+                  </div>
+                  <ul>
+                    {(o.items || []).filter((item) => item.storeId === market.id).map((item, index) => (
+                      <li key={`${item.productId ?? item.name}-${index}`}>
+                        <span>{item.name}</span><b>× {item.qty}</b>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <button className="btn primary block" onClick={() => markDelivered(o.id)}>{t('markDelivered')}</button>
+            </section>
+          );
+        })}
 
         <MapView markers={markers} height={240} />
         <button className={'btn ' + (liveTracking ? 'accent' : 'primary')} onClick={toggleLiveTracking}>
