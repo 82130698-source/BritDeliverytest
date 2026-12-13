@@ -20,7 +20,7 @@ async function setSetting(connection, key, value) {
 }
 
 async function replaceState(connection, state) {
-  for (const table of ['ratings','order_items','orders','cart_items','carts','assistant_knowledge','store_inventory','products','categories','stores','store_types','drivers','admins','customers','users']) {
+  for (const table of ['ratings','order_items','orders','cart_items','carts','store_inventory','products','categories','stores','store_types','drivers','admins','customers','users']) {
     await connection.query(`DELETE FROM \`${table}\``);
   }
 
@@ -60,9 +60,6 @@ async function replaceState(connection, state) {
   if (cartOwner && (state.cart || []).length) {
     await connection.execute('INSERT INTO carts(id,customer_id,channel) VALUES (?,?,?)', [Number(cartOwner.id), Number(cartOwner.id), 'web']);
     for (const item of state.cart) await connection.execute('INSERT INTO cart_items(cart_id,store_id,product_id,quantity) VALUES (?,?,?,?)', [Number(cartOwner.id), Number(item.storeId), Number(item.productId), Number(item.qty)]);
-  }
-  for (const entry of state.assistantKnowledge || []) {
-    await connection.execute('INSERT INTO assistant_knowledge(id,question,keywords,answer) VALUES (?,?,?,?)', [Number(entry.id), entry.question || '', entry.keywords || '', entry.answer || '']);
   }
   const metadata = { ...state };
   for (const key of ['users','drivers','stores','products','orders','cart','assistantKnowledge']) delete metadata[key];
@@ -114,6 +111,28 @@ export async function updateDriverLocation(driverId, latitude, longitude, update
   return result.affectedRows > 0;
 }
 
+export async function createAssistantKnowledge(entry) {
+  const [[row]] = await pool.query('SELECT COALESCE(MAX(id),0)+1 AS next_id FROM assistant_knowledge');
+  const id = Number(row.next_id);
+  await pool.execute('INSERT INTO assistant_knowledge(id,question,keywords,answer) VALUES (?,?,?,?)', [id, entry.question, entry.keywords || '', entry.answer]);
+  return { id, question: entry.question, keywords: entry.keywords || '', answer: entry.answer };
+}
+
+export async function isAdminUser(userId) {
+  const [rows] = await pool.execute('SELECT id FROM users WHERE id=? AND role=\'admin\' LIMIT 1', [userId]);
+  return rows.length > 0;
+}
+
+export async function updateAssistantKnowledge(id, entry) {
+  const [result] = await pool.execute('UPDATE assistant_knowledge SET question=?,keywords=?,answer=? WHERE id=?', [entry.question, entry.keywords || '', entry.answer, id]);
+  return result.affectedRows > 0;
+}
+
+export async function deleteAssistantKnowledge(id) {
+  const [result] = await pool.execute('DELETE FROM assistant_knowledge WHERE id=?', [id]);
+  return result.affectedRows > 0;
+}
+
 export async function readCustomerTracking(customerId) {
   const [rows] = await pool.execute(
     `SELECT o.id,o.status,o.driver_id,o.eta_minutes,o.delivered_at,o.driver_payout,
@@ -143,6 +162,120 @@ export async function readCustomerTracking(customerId) {
       },
     }),
   }));
+}
+
+const assistantNormalize = (value) => String(value || '').toLocaleLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+const assistantWords = (value) => assistantNormalize(value).split(' ').filter((word) => word.length > 1);
+
+function assistantScore(question, candidates) {
+  const normalized = assistantNormalize(question);
+  const words = new Set(assistantWords(question));
+  let score = 0;
+  for (const candidate of candidates) {
+    const text = assistantNormalize(candidate);
+    if (!text) continue;
+    if (normalized === text) score = Math.max(score, 1);
+    else if (text.length > 4 && normalized.includes(text)) score = Math.max(score, 0.95);
+    else {
+      const terms = assistantWords(text);
+      if (terms.length) score = Math.max(score, terms.filter((word) => words.has(word)).length / terms.length);
+    }
+  }
+  return score;
+}
+
+// Assistant replies, matching phrases, products, prices, and markets are all read from MySQL.
+export async function answerAssistant(question, language = 'en') {
+  const [knowledgeRows] = await pool.query('SELECT id,question,keywords,answer FROM assistant_knowledge ORDER BY id');
+  const [rows] = await pool.query(
+    `SELECT p.id,p.name,p.emoji,p.alternative_product_id,c.name AS category,
+            a.store_id,a.price,s.name AS store_name
+       FROM products p JOIN categories c ON c.id=p.category_id
+       LEFT JOIN store_inventory a ON a.product_id=p.id AND a.in_stock=1 AND a.stock>0
+       LEFT JOIN stores s ON s.id=a.store_id
+      ORDER BY p.id,a.price,s.id`,
+  );
+  const knowledge = knowledgeRows.map((entry) => ({
+    ...entry,
+    keywords: String(entry.keywords || '').split(',').map((keyword) => keyword.trim()).filter(Boolean),
+  }));
+  const suggestions = knowledge
+    .filter((entry) => entry.keywords.includes('__suggestion__') && /\s+\(arabic\)$/i.test(entry.question) === (language === 'ar'))
+    .map((entry) => entry.question.replace(/\s+\(arabic\)$/i, ''));
+  const result = (answer, matchedProducts = []) => ({ answer, products: matchedProducts, suggestions });
+  const entriesByQuestion = new Map();
+  for (const entry of knowledge) {
+    const baseQuestion = assistantNormalize(entry.question.replace(/\s+\(arabic\)$/i, ''));
+    entriesByQuestion.set(baseQuestion, [...(entriesByQuestion.get(baseQuestion) || []), entry]);
+  }
+  const getKnowledge = (questionText) => {
+    const entries = entriesByQuestion.get(assistantNormalize(questionText)) || [];
+    return entries.find((entry) => /\s+\(arabic\)$/i.test(entry.question) === (language === 'ar')) || entries[0];
+  };
+  const productsById = new Map();
+  for (const row of rows) {
+    if (!productsById.has(Number(row.id))) productsById.set(Number(row.id), {
+      id: Number(row.id), name: row.name, emoji: row.emoji, category: row.category,
+      ...(row.alternative_product_id == null ? {} : { altId: Number(row.alternative_product_id) }), offers: [],
+    });
+    if (row.store_id != null) productsById.get(Number(row.id)).offers.push({
+      storeId: Number(row.store_id), storeName: row.store_name, price: Number(row.price), inStock: true,
+    });
+  }
+  const products = [...productsById.values()];
+  const normalizedQuestion = assistantNormalize(question);
+  const firstWord = normalizedQuestion.split(' ')[0];
+  const questionLooksLikeFaq = new Set(['can','could','how','what','where','when','why','do','does','is','are','هل','كيف','ما','ماذا','اين','وين','شو']).has(firstWord);
+  const rankedKnowledge = knowledge.filter((entry) => !entry.keywords.includes('__suggestion__')).map((entry) => ({
+    entry,
+    score: assistantScore(question, [entry.question, ...entry.keywords]),
+  })).sort((a, b) => b.score - a.score);
+  const faq = rankedKnowledge[0]?.score >= 0.6 ? rankedKnowledge[0].entry : null;
+
+  const scoredProducts = products.map((product) => {
+    const productEntry = getKnowledge(product.name);
+    const categoryEntry = getKnowledge(product.category);
+    const phrases = [product.name, ...(productEntry?.keywords || []), product.category, ...(categoryEntry?.keywords || [])];
+    return { product, score: assistantScore(question, phrases) };
+  }).filter(({ score }) => score > 0).sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+  const isShoppingRequest = /buy|want|need|looking|find|show|suggest|recommend|price|cost|cheap|available|stock|cart|product|item|اشتري|شراء|بدي|اريد|ابحث|اقترح|اضف|السلة|سعر|كم|منتج|متوفر/.test(normalizedQuestion);
+  const hasMatchedKnowledgeTerm = rankedKnowledge.some(({ score }) => score >= 0.6);
+
+  const explicitShoppingIntent = /buy|want|need|looking|find|show|suggest|recommend|price|cost|cheap|browse|have|sell|بدي|اريد|اشتري|شراء|ابحث|اقترح|سعر|كم/.test(normalizedQuestion);
+  if (faq && questionLooksLikeFaq && !explicitShoppingIntent) return result(faq.answer);
+  if (scoredProducts.length || isShoppingRequest || explicitShoppingIntent || hasMatchedKnowledgeTerm) {
+    const ranked = scoredProducts.length ? scoredProducts : products.map((product) => ({ product, score: 0 }));
+    const categoryMatch = scoredProducts.some(({ product }) => {
+      const entry = getKnowledge(product.category);
+      return entry && assistantScore(question, [product.category, ...entry.keywords]) >= 0.6;
+    });
+    const limit = categoryMatch ? 8 : 6;
+    const budgetMatch = normalizedQuestion.match(/(?:under|below|less than|أقل من|اقل من|تحت)\s*(\d+(?:\.\d+)?)/);
+    const maxPrice = budgetMatch ? Number(budgetMatch[1]) : null;
+    const matches = ranked.map(({ product }) => {
+      const offer = product.offers.sort((a, b) => a.price - b.price)[0];
+      return offer ? { product: { id: product.id, name: product.name, emoji: product.emoji, category: product.category }, offer } : null;
+    }).filter((match) => match && (maxPrice === null || match.offer.price <= maxPrice)).slice(0, limit);
+    const matched = scoredProducts[0]?.product;
+    const replyEntry = matched ? getKnowledge(matched.name) || getKnowledge(matched.category) : null;
+    const answer = language === 'ar'
+      ? (categoryMatch ? getKnowledge(matched?.category)?.answer : '') || getKnowledge('Product suggestions')?.answer || ''
+      : replyEntry?.answer || faq?.answer || getKnowledge('Product suggestions')?.answer || '';
+    if (matches.length) return result(answer.replaceAll('{product}', matched?.name || ''), matches);
+    if (scoredProducts.length) return result(getKnowledge('No available products')?.answer || '');
+    if (faq) return result(faq.answer);
+  }
+  if (faq) return result(faq.answer);
+  const unknown = getKnowledge('Unknown question');
+  return result(unknown?.answer || '');
+}
+
+export async function readAssistantSuggestions(language = 'en') {
+  const [rows] = await pool.query('SELECT question FROM assistant_knowledge WHERE keywords=? ORDER BY id', ['__suggestion__']);
+  return rows.filter((row) => /\s+\(arabic\)$/i.test(row.question) === (language === 'ar'))
+    .map((row) => row.question.replace(/\s+\(arabic\)$/i, ''));
 }
 
 export async function saveState(state) {

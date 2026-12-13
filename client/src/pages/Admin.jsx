@@ -230,15 +230,19 @@ function AssistantKnowledge({ entries = [], t, addReply, updateReply, deleteRepl
   const [draft, setDraft] = useState(blank);
   const [drafts, setDrafts] = useState({});
   const [notice, setNotice] = useState('');
-  const saveNew = (event) => {
+  const saveNew = async (event) => {
     event.preventDefault();
-    const result = addReply(draft);
-    setNotice(result === 'invalid' ? 'invalid' : 'saved');
+    const result = await addReply(draft);
+    setNotice(result === 'invalid' || result === 'forbidden' ? 'invalid' : 'saved');
     if (result !== 'invalid' && result !== 'forbidden') setDraft(blank);
   };
-  const saveExisting = (entry) => {
-    const result = updateReply(entry.id, drafts[entry.id] || entry);
-    setNotice(result ? 'saved' : 'invalid');
+  const saveExisting = async (entry) => {
+    const saved = await updateReply(entry.id, drafts[entry.id] || entry);
+    setNotice(saved ? 'saved' : 'invalid');
+  };
+  const removeEntry = async (id) => {
+    const deleted = await deleteReply(id);
+    setNotice(deleted ? 'deleted' : 'invalid');
   };
   return <section className="assistant-knowledge">
     <form className="card user-create" onSubmit={saveNew}>
@@ -248,7 +252,7 @@ function AssistantKnowledge({ entries = [], t, addReply, updateReply, deleteRepl
         <label>{t('assistantKeywords')}<input value={draft.keywords} onChange={(e) => setDraft({ ...draft, keywords: e.target.value })} /></label>
         <label className="assistant-answer-field">{t('assistantAnswer')}<textarea required rows="3" value={draft.answer} onChange={(e) => setDraft({ ...draft, answer: e.target.value })} /></label>
       </div>
-      <div className="user-create-footer">{notice && <span className="small green" role="status">{notice === 'saved' ? '✓ ' + t('assistantReplySaved') : t('invalidAssistantReply')}</span>}<button className="btn primary user-submit">＋ {t('assistantAddReply')}</button></div>
+      <div className="user-create-footer">{notice && <span className="small green" role="status">{notice === 'saved' ? '✓ ' + t('assistantReplySaved') : notice === 'deleted' ? t('assistantReplyDeleted') : t('invalidAssistantReply')}</span>}<button className="btn primary user-submit">＋ {t('assistantAddReply')}</button></div>
     </form>
     {entries.map((entry) => {
       const current = drafts[entry.id] || entry;
@@ -256,7 +260,7 @@ function AssistantKnowledge({ entries = [], t, addReply, updateReply, deleteRepl
         <label>{t('assistantQuestion')}<input value={current.question} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, question: e.target.value } })} /></label>
         <label>{t('assistantKeywords')}<input value={current.keywords || ''} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, keywords: e.target.value } })} /></label>
         <label>{t('assistantAnswer')}<textarea rows="3" value={current.answer} onChange={(e) => setDrafts({ ...drafts, [entry.id]: { ...current, answer: e.target.value } })} /></label>
-        <div className="top-actions"><button type="button" className="btn primary" onClick={() => saveExisting(entry)}>{t('assistantSaveReply')}</button><button type="button" className="btn ghost danger" onClick={() => deleteReply(entry.id)}>{t('assistantDeleteReply')}</button></div>
+        <div className="top-actions"><button type="button" className="btn primary" onClick={() => saveExisting(entry)}>{t('assistantSaveReply')}</button><button type="button" className="btn ghost danger" onClick={() => removeEntry(entry.id)}>{t('assistantDeleteReply')}</button></div>
       </div>;
     })}
   </section>;

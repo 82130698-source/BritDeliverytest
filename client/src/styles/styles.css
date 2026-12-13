@@ -99,6 +99,12 @@ textarea { width: 100%; font: inherit; padding: 11px 12px; border-radius: 10px; 
 .offer-choice:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .offer.best { background: var(--soft); color: var(--green); font-weight: 700; }
 .market-choice-hint { line-height: 1.35; }
+.market-dropdown { position: relative; margin: 6px 0; }
+.market-dropdown::after { content: '▾'; position: absolute; inset-inline-end: 14px; top: 50%; transform: translateY(-52%); color: var(--green); pointer-events: none; }
+.market-select { appearance: none; display: block; width: 100%; min-width: 0; padding: 11px 40px 11px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft); color: var(--text); font: inherit; font-weight: 650; cursor: pointer; }
+.market-select:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.market-select option { background: var(--card); color: var(--text); }
+.single-market-offer { margin: 6px 0; }
 
 .chat { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
 .bubble .chips { margin-bottom: 0; }
@@ -133,6 +139,12 @@ textarea { width: 100%; font: inherit; padding: 11px 12px; border-radius: 10px; 
 .brand.light b { color: #fff; } .brand.light .yellow { color: var(--yellow); }
 .login-card label { display: block; font-size: 13px; color: var(--muted); margin-top: 12px; }
 .login-card input { display: block; width: 100%; margin-top: 4px; }
+.login-password-field { position: relative; display: block; margin-top: 4px; }
+.login-password-field input { margin-top: 0; padding-inline-end: 46px; }
+.password-visibility { position: absolute; inset-inline-end: 5px; top: 50%; display: grid; place-items: center; width: 36px; height: 36px; padding: 7px; transform: translateY(-50%); border: 0; border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.password-visibility:hover { background: var(--surface-2); color: var(--text); }
+.password-visibility:focus-visible { outline: 2px solid var(--green); outline-offset: 1px; }
+.password-visibility svg { width: 20px; height: 20px; }
 .error { background: #f6dde1; color: var(--red); padding: 8px 12px; border-radius: 10px; margin-top: 12px; }
 
 .admin { display: grid; grid-template-columns: 200px 1fr; gap: 20px; padding-top: 20px; max-width: 1200px; }

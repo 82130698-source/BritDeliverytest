@@ -9,9 +9,8 @@ function ProductCard({ p, storeId }) {
   const [chosenStoreId, setChosenStoreId] = useState(null);
   const visibleOffers = storeId ? p.offers.filter((offer) => offer.storeId === Number(storeId)) : p.offers;
   const cheapest = bestOffer({ ...p, offers: visibleOffers });
-  const best = chosenStoreId === null
-    ? cheapest
-    : visibleOffers.find((offer) => offer.storeId === chosenStoreId && isInStock(offer)) || null;
+  const chosenOffer = visibleOffers.find((offer) => offer.storeId === chosenStoreId && isInStock(offer));
+  const best = chosenOffer || cheapest;
   const alt = !best && p.altId ? state.products.find((x) => x.id === p.altId) : null;
   const altOffer = alt && bestOffer({ ...alt, offers: storeId ? alt.offers.filter((offer) => offer.storeId === Number(storeId)) : alt.offers });
 
@@ -21,26 +20,33 @@ function ProductCard({ p, storeId }) {
       <b>{p.name}</b>
       <span className="pill">{t('cat_' + p.category)}</span>
       {!storeId && <span className="muted small market-choice-hint">{t('marketChoiceHint')}</span>}
-      <div className="offers">
-        {visibleOffers.map((o) => {
-          const isSelected = best?.storeId === o.storeId;
-          const storeName = storeById(o.storeId, stores)?.name ?? '';
-          return (
-            <button
-              key={o.storeId}
-              type="button"
-              className={'offer offer-choice' + (isSelected ? ' best' : '')}
-              onClick={() => isInStock(o) && setChosenStoreId(o.storeId)}
-              disabled={!isInStock(o)}
-              aria-pressed={isSelected}
-              aria-label={`${storeName}, ${money(o.price)}${!isInStock(o) ? `, ${t('outOfStock')}` : ''}`}
-            >
-              <span>{storeName}{!isInStock(o) ? ` · ${t('outOfStock')}` : ''}</span>
-              <span>{money(o.price)}{isSelected ? ' ✓' : ''}</span>
-            </button>
-          );
-        })}
-      </div>
+      {visibleOffers.length > 1 ? (
+        <div className="market-dropdown">
+          <select
+            className="market-select"
+            value={best?.storeId ?? ''}
+            onChange={(event) => setChosenStoreId(Number(event.target.value))}
+            aria-label={`${t('chooseMarket')}: ${p.name}`}
+          >
+            {!best && <option value="" disabled>{t('outOfStock')}</option>}
+            {visibleOffers.map((offer) => {
+              const name = storeById(offer.storeId, stores)?.name ?? '';
+              const isLowest = cheapest?.storeId === offer.storeId;
+              const suffix = !isInStock(offer) ? ` · ${t('outOfStock')}` : isLowest ? ` · ${t('lowestPrice')}` : '';
+              return (
+                <option key={offer.storeId} value={offer.storeId} disabled={!isInStock(offer)}>
+                  {name} · {money(offer.price)}{suffix}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      ) : best ? (
+        <div className="offer best single-market-offer">
+          <span>{storeById(best.storeId, stores)?.name ?? ''}</span>
+          <span>{money(best.price)} ✓</span>
+        </div>
+      ) : null}
       {best && (
         <button className="btn primary block" onClick={() => addToCart(p.id, best.storeId)}>
           {t('addToCart')} · {money(best.price)}

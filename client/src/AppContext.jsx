@@ -8,6 +8,7 @@ const Ctx = createContext(null);
 export const useApp = () => useContext(Ctx);
 
 const KEY = 'britdelivery_state_v1';
+const SESSION_KEY = 'britdelivery_session_v1';
 const freshState = () => ({
   users: INITIAL_USERS,
   drivers: INITIAL_DRIVERS,
@@ -16,7 +17,6 @@ const freshState = () => ({
   assistantKnowledge: INITIAL_ASSISTANT_KNOWLEDGE,
   orders: [],
   cart: [],
-  sessionId: null,
   nextOrderId: 101,
   dispatchMode: 'auto',
   settings: { deliveryFeePerStore: 2, driverPayoutPerOrder: 2, minimumOrderAmount: 0 },
@@ -25,9 +25,21 @@ const freshState = () => ({
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
-    return saved ? { ...freshState(), ...saved } : freshState();
+    if (!saved) return freshState();
+    // Login state belongs to this tab. Older app versions saved it in shared state.
+    const { sessionId: _sharedSessionId, ...sharedState } = saved;
+    return { ...freshState(), ...sharedState };
   } catch {
     return freshState();
+  }
+}
+
+function loadSessionId() {
+  try {
+    const value = sessionStorage.getItem(SESSION_KEY);
+    return value == null ? null : JSON.parse(value);
+  } catch {
+    return null;
   }
 }
 
@@ -57,6 +69,7 @@ function dispatchWaiting(state) {
 
 export function AppProvider({ children }) {
   const [state, setState] = useState(load);
+  const [sessionId, setSessionId] = useState(loadSessionId);
   const [serverReady, setServerReady] = useState(false);
   const skipNextSyncRef = useRef(false);
   const [lang, setLang] = useState(() => localStorage.getItem('brit_lang') || 'en');
@@ -71,7 +84,8 @@ export function AppProvider({ children }) {
           const seed = seeds.find((entry) => entry.id === item.id);
           return { ...seed, ...item, phone: item.phone ?? seed?.phone ?? '' };
         });
-        setState((s) => ({ ...s, ...remote,
+        const { sessionId: _sharedSessionId, ...sharedState } = remote;
+        setState((s) => ({ ...s, ...sharedState,
           users: withPhones(remote.users, INITIAL_USERS),
           drivers: withPhones(remote.drivers || INITIAL_DRIVERS, INITIAL_DRIVERS),
           stores: withPhones(remote.stores || STORES, STORES),
@@ -79,6 +93,23 @@ export function AppProvider({ children }) {
       })
       .catch(() => {})
       .finally(() => { if (active) setServerReady(true); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/session', { cache: 'no-store' }).then((response) => {
+      if (!response.ok) throw new Error('Session expired');
+      return response.json();
+    }).then(({ user: remoteUser }) => {
+      if (!active) return;
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(remoteUser.id));
+      setSessionId(remoteUser.id);
+    }).catch(() => {
+      if (!active) return;
+      sessionStorage.removeItem(SESSION_KEY);
+      setSessionId(null);
+    });
     return () => { active = false; };
   }, []);
 
@@ -93,7 +124,8 @@ export function AppProvider({ children }) {
       return;
     }
     const timer = setTimeout(() => {
-      fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) }).catch(() => {});
+      // Keep the API's legacy cart-owner hint scoped to this tab's active session.
+      fetch('/api/state', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...state, sessionId }) }).catch(() => {});
     }, 150);
     return () => clearTimeout(timer);
   }, [state, serverReady]);
@@ -108,7 +140,7 @@ export function AppProvider({ children }) {
   }, [theme]);
 
   const t = (k) => dict[lang]?.[k] ?? dict.en[k] ?? k;
-  const user = state.users.find((u) => u.id === state.sessionId) || null;
+  const user = state.users.find((u) => u.id === sessionId) || null;
 
   const api = {
     state, lang, theme, t, user,
@@ -168,17 +200,35 @@ export function AppProvider({ children }) {
     toggleTheme: () => setTheme((x) => (x === 'light' ? 'dark' : 'light')),
 
     // ---- auth ----
-    login(email, password) {
-      const u = state.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase() && x.password === password);
-      if (!u) return null;
-      setState((s) => ({ ...s, sessionId: u.id }));
-      return u;
+    async login(email, password) {
+      try {
+        const response = await fetch('/api/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password }),
+        });
+        if (!response.ok) return null;
+        const { user: remoteUser } = await response.json();
+        const u = state.users.find((entry) => Number(entry.id) === Number(remoteUser.id)) || remoteUser;
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(u.id));
+        setSessionId(u.id);
+        return u;
+      } catch { return null; }
     },
-    signup(name, email, password, phone) {
-      if (state.users.some((x) => x.email.toLowerCase() === email.trim().toLowerCase())) return 'used';
-      const u = { id: Date.now(), name: name.trim(), email: email.trim(), password, role: 'customer', phone: phone.trim() };
-      setState((s) => ({ ...s, users: [...s.users, u], sessionId: u.id }));
-      return u;
+    async signup(name, email, password, phone) {
+      try {
+        const response = await fetch('/api/auth/signup', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, password, phone }),
+        });
+        if (response.status === 409) return 'used';
+        if (!response.ok) return 'invalid';
+        const { user: remoteUser } = await response.json();
+        const u = { ...remoteUser, password };
+        setState((s) => ({ ...s, users: [...s.users, u] }));
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(u.id));
+        setSessionId(u.id);
+        return u;
+      } catch { return 'invalid'; }
     },
     updatePhone(collection, id, phone) {
       if (!['users', 'drivers', 'stores'].includes(collection)) return;
@@ -204,7 +254,11 @@ export function AppProvider({ children }) {
       setState((s) => ({ ...s, users: [...s.users, newUser], drivers: driver ? [...s.drivers, driver] : s.drivers }));
       return 'ok';
     },
-    logout: () => setState((s) => ({ ...s, sessionId: null })),
+    logout: () => {
+      fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+      sessionStorage.removeItem(SESSION_KEY);
+      setSessionId(null);
+    },
 
     // ---- cart ----
     addToCart(productId, storeId, qty = 1) {
@@ -405,29 +459,44 @@ export function AppProvider({ children }) {
       }));
       return true;
     },
-    addAssistantReply(input) {
+    async addAssistantReply(input) {
       if (user?.role !== 'admin') return 'forbidden';
       const question = String(input.question || '').trim();
       const answer = String(input.answer || '').trim();
       const keywords = String(input.keywords || '').trim();
       if (!question || !answer) return 'invalid';
-      const id = Math.max(0, ...(state.assistantKnowledge || []).map((entry) => Number(entry.id) || 0)) + 1;
-      setState((s) => ({ ...s, assistantKnowledge: [...(s.assistantKnowledge || []), { id, question, answer, keywords }] }));
-      return id;
+      try {
+        const response = await fetch('/api/assistant/knowledge', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question, answer, keywords }),
+        });
+        if (!response.ok) return 'invalid';
+        const entry = await response.json();
+        setState((s) => ({ ...s, assistantKnowledge: [...(s.assistantKnowledge || []), entry] }));
+        return entry.id;
+      } catch { return 'invalid'; }
     },
-    updateAssistantReply(id, input) {
+    async updateAssistantReply(id, input) {
       if (user?.role !== 'admin') return false;
-      const question = String(input.question || '').trim();
-      const answer = String(input.answer || '').trim();
-      const keywords = String(input.keywords || '').trim();
-      if (!question || !answer || !(state.assistantKnowledge || []).some((entry) => entry.id === id)) return false;
-      setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).map((entry) => entry.id === id ? { ...entry, question, answer, keywords } : entry) }));
-      return true;
+      const entry = { question: String(input.question || '').trim(), answer: String(input.answer || '').trim(), keywords: String(input.keywords || '').trim() };
+      if (!entry.question || !entry.answer || !(state.assistantKnowledge || []).some((item) => Number(item.id) === Number(id))) return false;
+      try {
+        const response = await fetch(`/api/assistant/knowledge/${id}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry),
+        });
+        if (!response.ok) return false;
+        setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).map((item) => Number(item.id) === Number(id) ? { ...item, ...entry } : item) }));
+        return true;
+      } catch { return false; }
     },
-    deleteAssistantReply(id) {
+    async deleteAssistantReply(id) {
       if (user?.role !== 'admin') return false;
-      setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).filter((entry) => entry.id !== id) }));
-      return true;
+      try {
+        const response = await fetch(`/api/assistant/knowledge/${id}`, { method: 'DELETE' });
+        if (!response.ok) return false;
+        setState((s) => ({ ...s, assistantKnowledge: (s.assistantKnowledge || []).filter((item) => Number(item.id) !== Number(id)) }));
+        return true;
+      } catch { return false; }
     },
     updateAdminSettings(patch) {
       if (user?.role !== 'admin') return false;
